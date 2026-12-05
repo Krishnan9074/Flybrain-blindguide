@@ -14,9 +14,7 @@ from __future__ import annotations
 
 import argparse
 import io
-import shutil
 import signal
-import subprocess
 import sys
 import threading
 import time
@@ -31,6 +29,7 @@ from flybrain_demo_api.web import DashboardServer, FrameHub
 from .bench import GF_ALPHA, SHAPE, models
 from .motion import TTCForecast
 from .scene import FPS
+from .voice import Voice
 
 BRAINS = tuple(models())
 DEFAULT_BRAIN = "fly-connectome"
@@ -55,10 +54,12 @@ def build_parser() -> argparse.ArgumentParser:
                     help="use laptop webcam N instead of the mouth camera (for testing)")
     ap.add_argument("--brain", choices=BRAINS, default="fly-connectome")
     ap.add_argument("--calibrate", type=float, default=6.0, help="seconds to set the threshold")
-    ap.add_argument("--margin", type=float, default=1.5, help="threshold = margin x calm maximum")
+    ap.add_argument("--margin", type=float, default=1.5,
+                    help="threshold = margin x the median per-second peak while calibrating")
     ap.add_argument("--threshold", type=float, default=None, help="fixed stop threshold (skips calibration)")
-    ap.add_argument("--no-voice", action="store_true", help="do not speak the alerts")
-    ap.add_argument("--ttc-n", type=float, default=1.0,
+    ap.add_argument("--no-voice", action="store_true",
+                    help="do not speak the alerts (they play in the ear the danger is on; AirPods work)")
+    ap.add_argument("--ttc-n", type=float, default=1.77,
                     help="exponent for the time-to-contact forecast (fly-flow-bench prints a fitted n)")
     ap.add_argument("--walk", action="store_true", help="walk forward between stops")
     ap.add_argument("--i-have-space", action="store_true", help="allow --walk on a real robot")
@@ -81,9 +82,10 @@ def alert_text(side: float, ttc: float) -> str:
     return f"Stop. {'Coming from the ' + side_word(side) if side_word(side) != 'ahead' else 'Straight ahead'}{when}."
 
 
-def speak(text: str) -> None:
-    if shutil.which("say"):  # macOS; non-blocking so the loop keeps watching
-        subprocess.Popen(["say", "-r", "230", text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def alert_phrases() -> list[tuple[str, float]]:
+    """Every alert the loop can say, to render before the walk starts."""
+    return [(alert_text(side, ttc), side) for side in (-1.0, 0.0, 1.0)
+            for ttc in (float("inf"), 0.5, 1.0, 2.0, 3.0, 4.0, 5.0)]
 
 
 def fail(code: int, message: str) -> int:
@@ -207,6 +209,9 @@ def main(argv: list[str] | None = None) -> int:
 
     brain = models()[a.brain]()
     forecast = TTCForecast(FPS, n=a.ttc_n)
+    voice = None if a.no_voice else Voice()
+    if voice:
+        voice.prerender(alert_phrases())
     hub = FrameHub()
     page = resources.files("fly_flow").joinpath("static/index.html").read_bytes()
     try:
@@ -262,7 +267,11 @@ def main(argv: list[str] | None = None) -> int:
                 if now >= a.calibrate and n > 10:
                     floor = 0.0 if a.mock else FLOOR["fly" if a.brain.startswith("fly-") else a.brain.split("/")[0]]
                     # skip the first frames (filters settle); never below the brain's floor
-                    thr = max(a.margin * max(calm[5:]), floor)
+                    # median of the per-second peaks: one movement during calibration can't inflate it
+                    c = np.asarray(calm[5:])
+                    w = max(int(FPS), 1)
+                    peaks = [c[i:i + w].max() for i in range(0, max(len(c) - w + 1, 1), w)]
+                    thr = max(a.margin * float(np.median(peaks)), floor)
                     state = "walking" if walking else "watching"
             elif loom > thr and now >= cooldown_until:
                 stops += 1
@@ -270,8 +279,8 @@ def main(argv: list[str] | None = None) -> int:
                 state = f"STOP #{stops}: {said}"
                 print(f"fly-flow: stop {stops} at {now:.1f}s, loom {loom:.3g} > {thr:.3g}, "
                       f"side {side:+.2f}, ttc {ttc:.2f}s: {said}", flush=True)
-                if not a.no_voice:
-                    speak(said)
+                if voice:
+                    voice.say(said, side)  # in the ear the danger is on
                 if bot:
                     bot.skill("bkF", timeout=4.0)  # back off for a moment
                     stop.wait(0.8)

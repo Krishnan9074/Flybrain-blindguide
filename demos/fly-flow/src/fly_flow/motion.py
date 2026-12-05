@@ -172,26 +172,33 @@ class FlyMotion:
 
 
 def lplc2(flow: np.ndarray, grid: int = 3) -> tuple[float, float]:
-    """Max over a grid x grid array of LPLC2 units of the 4-arm outward-motion AND,
-    and where the winning unit sits: side -1 (left edge of the image) .. +1 (right edge)."""
+    """Max over a grid x grid array of LPLC2 units (plus a central one when grid is even) of the
+    4-arm outward-motion AND, and the activity-weighted side: -1 (left edge) .. +1 (right edge)."""
     H, W, _ = flow.shape
-    best, side = 0.0, 0.0
-    for cy in np.linspace(H / (2 * grid), H - H / (2 * grid), grid):
-        for cx in np.linspace(W / (2 * grid), W - W / (2 * grid), grid):
-            ry, rx = H / grid, W / grid  # arm reach
-            y0, y1 = int(max(cy - ry, 0)), int(min(cy + ry, H))
-            x0, x1 = int(max(cx - rx, 0)), int(min(cx + rx, W))
-            c_y, c_x = int(cy), int(cx)
-            arms = (
-                -flow[y0:y1, x0:c_x, 0].mean(),  # left half moving left
-                flow[y0:y1, c_x:x1, 0].mean(),  # right half moving right
-                -flow[y0:c_y, x0:x1, 1].mean(),  # top half moving up
-                flow[c_y:y1, x0:x1, 1].mean(),  # bottom half moving down
-            )
-            a = np.maximum(np.asarray(arms, np.float64), 0)
-            v = float(np.prod(a) ** 0.25)
-            if v > best:
-                best, side = v, float(2 * cx / W - 1)
+    best, units = 0.0, []
+    centres = [(cy, cx) for cy in np.linspace(H / (2 * grid), H - H / (2 * grid), grid)
+               for cx in np.linspace(W / (2 * grid), W - W / (2 * grid), grid)]
+    if grid % 2 == 0:
+        centres.append((H / 2, W / 2))  # LPLC2 tile the whole eye: one unit looks straight ahead
+    for cy, cx in centres:
+        ry, rx = H / grid, W / grid  # arm reach
+        y0, y1 = int(max(cy - ry, 0)), int(min(cy + ry, H))
+        x0, x1 = int(max(cx - rx, 0)), int(min(cx + rx, W))
+        c_y, c_x = int(cy), int(cx)
+        arms = (
+            -flow[y0:y1, x0:c_x, 0].mean(),  # left half moving left
+            flow[y0:y1, c_x:x1, 0].mean(),  # right half moving right
+            -flow[y0:c_y, x0:x1, 1].mean(),  # top half moving up
+            flow[c_y:y1, x0:x1, 1].mean(),  # bottom half moving down
+        )
+        a = np.maximum(np.asarray(arms, np.float64), 0)
+        v = float(np.prod(a) ** 0.25)
+        best = max(best, v)
+        units.append((v, float(2 * cx / W - 1)))
+    # side: units weighted by how strongly they fire, so a head-on approach (left and right
+    # units both firing) reads near 0 instead of snapping to one unit's centre
+    total = sum(v for v, _ in units)
+    side = sum(v * x for v, x in units) / total if total > 0 else 0.0
     return best, side
 
 

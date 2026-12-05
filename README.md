@@ -45,14 +45,14 @@ Nothing is trained. RAFT optical flow is used only as the *ruler* that labels re
 
 | Brain | Stopped in time | Warning before contact | AUC | Side error (−1..+1) | ms/frame |
 |---|---|---|---|---|---|
-| **Fly, FlyWire wiring** | 69/128 | **0.34 s** | 0.83 | **0.39** | 1.1 |
-| Fly, rewired | 0/128 | – | 0.50 | – | 1.2 |
+| **Fly, FlyWire wiring** | 75/128 | **0.34 s** | 0.87 | **0.34** | 1.2 |
+| Fly, rewired | 0/128 | – | 0.50 | – | 1.3 |
 | Fly, random | 0/128 | – | 0.50 | – | 2.1 |
 | Frame difference | 94/128 | 0.17 s | 0.89 | 0.66 | 0.01 |
 | Farneback optical flow | 128/128 | 0.36 s | 1.00 | 0.16 | 0.13 |
 
 **Honest reading:** the wiring clearly matters. Against frame differencing the fly warns
-**twice as early** and knows the side much better, but misses more. Dense optical flow beats
+**twice as early** and knows the side much better, but misses more (75 vs 94 caught). Dense optical flow beats
 both; the fly circuit's case is that it's tiny (≈0.5 M ops/frame, no OpenCV) and could move onto
 the robot's chip like the kit's `fly-escape` module. Don't pitch "better than optical flow".
 
@@ -119,12 +119,16 @@ uv run fly-flow --watch --webcam 0 --duration 60 --record recordings/approach.np
 uv run --with torch --with torchvision python -m fly_flow.raft recordings/*.npz
 
 # 5. On the robot (Bittle X over Bluetooth, Grove Vision AI V2 camera on its own USB-C cable)
-uv run flybrain-bittle ble-run -- uv run fly-flow --ble BittleXX --walk --i-have-space --ttc-n 7.2 --open
+uv run flybrain-bittle ble-run -- uv run fly-flow --ble BittleXX --walk --i-have-space --open
 ```
+
+**Audio:** alerts play in the ear the danger is on (left, right, or both for straight ahead)
+through the Mac's current output, so connect AirPods and they're used automatically. Check the
+ears with `uv run python -m fly_flow.voice`.
 
 Useful flags: `--brain fly-rewired` / `frame-diff/4` / `farneback-divergence/4` to film the
 same scene with another brain, `--no-voice`, `--rotate` (mouth camera sits turned; default 90),
-`--ttc-n` (time-to-contact exponent; `fly-flow-bench` prints the fitted value, 7.2 last run).
+`--ttc-n` (time-to-contact exponent; default 1.77, the value `fly-flow-bench` fitted).
 
 ### Recording protocol (for the real-footage numbers)
 
