@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fly flow</title>
+<link rel="stylesheet" href="/assets/living-signal.css">
+<link rel="icon" href="/assets/neuraffica.svg">
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.6 var(--font-body); }
+header { border-bottom: 1px solid var(--outline-variant); background: var(--paper); }
+.head { max-width: 680px; margin: 0 auto; padding: 20px 16px 18px; display: flex; gap: 14px; align-items: flex-start; }
+.head img { width: 28px; height: 28px; flex: none; margin-top: 2px; }
+h1 { font-family: var(--font-headline); font-weight: 600; font-size: 1.6rem; line-height: 1.15; margin: 4px 0 2px; letter-spacing: -0.01em; }
+main { max-width: 680px; margin: 0 auto; padding: 20px 16px 40px; }
+.muted { color: var(--ink-muted); }
+.tray { background: var(--surface-low); border-radius: var(--r-lg); padding: 14px; }
+.card { background: var(--surface); border: 1px solid var(--outline-variant); border-radius: var(--r-md); padding: 18px; }
+.label { font: 600 11px/1.3 var(--font-label); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-muted); margin: 0 0 12px; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 10px 20px; margin: 0; align-items: baseline; }
+dt { font: 600 10px/1.3 var(--font-label); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-muted); }
+dd { margin: 0; font: 500 14px/1.4 var(--font-label); font-variant-numeric: tabular-nums; color: var(--ink); }
+button { font: 600 11px/1 var(--font-label); letter-spacing: .12em; text-transform: uppercase; min-height: 36px;
+  padding: 0 18px; border-radius: var(--r-full); border: 1px solid var(--primary); cursor: pointer; margin-top: 18px;
+  background: linear-gradient(45deg, var(--primary-strong), var(--primary)); color: var(--on-primary); }
+button:hover { background: var(--primary-strong); }
+button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.warn:not(:empty) { margin-top: 14px; padding: 10px 12px; border-left: 4px solid var(--amber); background: var(--surface-low);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0; color: var(--ink); font-weight: 600; }
+</style>
+</head>
+<body>
+<header><div class="head">
+  <img src="/assets/neuraffica.svg" alt="" aria-hidden="true">
+  <div>
+    <div class="ls-eyebrow">Flydeck demo</div>
+    <h1>Fly flow</h1>
+    <div class="muted" id="phase">waiting for the robot...</div>
+  </div>
+</div></header>
+<main>
+  <div class="tray">
+  <div class="card">
+    <div class="label">What the fly sees (32 x 32)</div>
+    <canvas id="eye" width="32" height="32" style="width:192px;height:192px;image-rendering:pixelated;border-radius:6px"></canvas>
+    <div class="label" style="margin-top:16px">LPLC2 looming vs stop threshold</div>
+    <canvas id="trace" width="600" height="120" style="width:100%;height:120px"></canvas>
+    <dl style="margin-top:12px">
+      <dt>Brain</dt><dd id="brain">-</dd>
+      <dt>Camera</dt><dd id="source">-</dd>
+      <dt>Stops</dt><dd id="stops">0</dd>
+      <dt>Coming from</dt><dd id="side">-</dd>
+      <dt>Time to contact</dt><dd id="ttc">-</dd>
+      <dt>Compute</dt><dd id="ms">-</dd>
+    </dl>
+  </div>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const eye = $("eye").getContext("2d"), tr = $("trace").getContext("2d");
+const hist = [];
+new EventSource("/api/stream").onmessage = (e) => {
+  const f = JSON.parse(e.data);
+  $("phase").textContent = f.state;
+  $("brain").textContent = f.brain; $("source").textContent = f.source;
+  $("stops").textContent = f.stops;
+  $("side").textContent = f.side < -0.25 ? "left" : f.side > 0.25 ? "right" : "ahead";
+  $("ttc").textContent = f.ttc == null ? "nothing coming" : f.ttc.toFixed(1) + " s"; $("ms").textContent = f.ms + " ms / frame";
+  const im = eye.createImageData(32, 32);
+  f.img.flat().forEach((v, i) => { im.data.set([v, v, v, 255], i * 4); });
+  eye.putImageData(im, 0, 0);
+  hist.push([f.loom, f.thr]); if (hist.length > 200) hist.shift();
+  const top = Math.max(1e-9, ...hist.map(h => Math.max(h[0], h[1] || 0))) * 1.1;
+  const W = 600, H = 120, y = (v) => H - (v / top) * H;
+  tr.clearRect(0, 0, W, H);
+  tr.strokeStyle = "#c0392b"; tr.beginPath();
+  if (f.thr) { tr.moveTo(0, y(f.thr)); tr.lineTo(W, y(f.thr)); } tr.stroke();
+  tr.strokeStyle = "#222"; tr.beginPath();
+  hist.forEach((h, i) => { const X = i * W / 200; i ? tr.lineTo(X, y(h[0])) : tr.moveTo(X, y(h[0])); });
+  tr.stroke();
+};
+</script>
+</body>
+</html>

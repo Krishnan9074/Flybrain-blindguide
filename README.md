@@ -1,116 +1,155 @@
-# flybrain
+# Flybrain Blind Guide
 
-Starter kit for **Fly Brain & Tiny Machines**, a one-day BioCompute hackathon by [Neuraffica](https://neuraffica.com) in Berkeley, CA (Dec 5, 2026). Event page: https://luma.com/berkeley-1yw9
+A robot dog that walks ahead of a blind person and says **"Stop. Coming from the left, 1
+second."** when something is about to hit them. It sees with the fruit fly's own collision
+circuit, wired from the FlyWire connectome, not with a trained network.
 
-The challenge: use the *Drosophila* (fruit fly) connectome to make a machine see, move or decide better at the edge, and measure it.
+Built for the **Fly Brain & Tiny Machines** biocompute hackathon (Neuraffica, Berkeley,
+Sat Dec 5 2026; submissions due **16:00**). This repo is the hackathon starter kit
+([Neuraffica/flybrain](https://github.com/Neuraffica/flybrain), its own guide is in
+[KIT_README.md](KIT_README.md)) plus our demo in [`demos/fly-flow/`](demos/fly-flow/).
 
-The rules:
+---
 
-1. **The brain has to matter.** Fly connectivity must shape your model.
-2. **Compare against a standard baseline** and show the numbers.
-3. **Run it on a device**, ours or yours.
+## The idea in one minute
 
-Using this kit is optional: you can enter the hackathon with your own code and hardware.
+A guide robot has to answer one question many times a second: *is something coming at us,
+from which side, and how soon?* That is exactly what the fly's looming pathway does, with a
+few thousand neurons:
 
-> Status: four demos, all of which run in the simulator: [Fly compass](demos/fly-compass/README.md), [Fly escape](demos/fly-escape/README.md), [Fly escape (on the robot)](demos/fly-escape-onboard/README.md) and [Hello robot](demos/hello-robot/README.md). Each README has a "checked on hardware, and not" section; parts of them have run on one Bittle X+Arm over USB and Bluetooth, not every mode. The robot's own escape module is in [firmware/bittle/fly_escape](firmware/bittle/fly_escape/README.md). The simulator package (`sim/`), the XIAO firmware and the tutorials are outlined but not written yet.
-
-## Run the demos: Flydeck for Mac
-
-**Flydeck** is a Mac app: pick a robot (Bluetooth or USB cable) or the simulator, pick a fly-brain demo, press Start. It needs a Mac with Apple Silicon (M1 or newer) and macOS 12 or newer; it has been tried on one Mac only so far.
-
-1. Download `Flydeck-<version>-macos-arm64.dmg` from the [latest release](https://github.com/Neuraffica/flybrain/releases/latest), open it and drag **Flydeck** to **Applications**.
-2. Open Flydeck. The first time, macOS refuses: the app is not notarized by Apple, so macOS cannot verify it. Click **Done** (not Move to Trash), open **System Settings › Privacy & Security**, scroll down to the line about Flydeck, click **Open Anyway** and confirm. If macOS instead says the app "is damaged", or you prefer Terminal, run this once and open it again:
-
-   ```bash
-   xattr -dr com.apple.quarantine /Applications/Flydeck.app
-   ```
-
-3. Flydeck opens in its own window. Switch the robot on, press **Scan**, click **Allow** when macOS asks whether Flydeck may use Bluetooth, and press **Use** next to your robot (or plug in the USB cable and press **Use** under *USB cable*). No robot? Tick **Try in simulator** on any demo.
-4. Click a demo card, choose its settings, press **Start**. Its dashboard appears in the window; **Stop** (or quitting Flydeck) lays the robot down to rest.
-
-The [Flydeck guide](apps/flydeck/guide.html) (also under **Guide** in the app) covers each step and troubleshooting.
-
-## Build your own demo
-
-You need [uv](https://docs.astral.sh/uv/) and git. In Terminal:
-
-```bash
-git clone https://github.com/Neuraffica/flybrain.git
-cd flybrain
-uv sync
-uv run flydeck new-demo my-idea     # copies the hello-robot template to demos/my-idea
-uv sync                             # installs it
+```
+camera ──► T4 / T5 direction cells ──► LPLC2 looming units ──► giant fibre ──► STOP + voice
+           (ON / OFF edges, 4 dirs)     (4 arms, all outward)    (integrates)     side, time to contact
 ```
 
-Then, in Flydeck, press **Use my flybrain folder…** above the demo cards and choose the `flybrain` folder. Your demo appears as a card next to the others and runs with your folder's Python, with Flydeck's Bluetooth permission. After `uv sync` press **Reload list**; **Use the built-in demos** switches back. The rules and the robot API are in [docs/adding-a-demo.md](docs/adding-a-demo.md).
+- **T4/T5** cells each prefer one direction of motion. Which way they prefer is set by
+  *where* their input neurons (Mi1, Tm3, Mi4, Mi9 / Tm1, Tm2, Tm4, Tm9) sit on the eye. We read
+  those positions straight out of FlyWire (`kernels.py`).
+- **LPLC2** fires only when motion goes *outward in all four directions at once*, i.e.
+  something is growing in view. The robot's own bobbing and people walking *past* move the
+  image one way, so they don't trigger it.
+- How fast that signal grows gives a **time-to-contact forecast**; which unit fired gives the
+  **side**. The laptop speaks the alert (macOS `say`).
 
-### Share your demo
+Nothing is trained. RAFT optical flow is used only as the *ruler* that labels real recordings.
 
-Send your demo back as a pull request, so the next team can start from it. This is optional.
+## The three hackathon rules, and where we stand
 
-1. Fork this repository on GitHub and push your branch to the fork.
-2. Open a pull request against `main`. Keep it to your own folder under `demos/` (and the one line `uv sync` adds to `uv.lock` for it).
-3. In the description, say which device it runs on, what the fly wiring does in your model, and your numbers against the baseline.
-4. Put the pull request number in the hackathon submission form.
+| Rule | Our test | Status |
+|---|---|---|
+| **The brain has to matter** | Same code on rewired (shuffled within cell-type blocks) and random wiring | ✅ Real wiring stops for 69/128 approaches; both shuffled copies stop for **0** |
+| **Beat a baseline, with numbers** | Frame differencing (standard motion trigger) and Farneback dense optical flow, same false-stop budget | ⚠️ Mixed: see below |
+| **Run it on a device** | The Bittle X walks and stops on the circuit's output | 🟡 Works in the simulator; not yet tried on the real robot |
 
-## No Mac, or an Intel Mac
+### Results so far (synthetic walks: 8 × 3 min, 128 approaching objects, ≤ 1 false stop/min)
 
-There is no download for Windows, Linux or Intel Macs. Clone the repository and run Flydeck from the folder:
+| Brain | Stopped in time | Warning before contact | AUC | Side error (−1..+1) | ms/frame |
+|---|---|---|---|---|---|
+| **Fly, FlyWire wiring** | 69/128 | **0.34 s** | 0.83 | **0.39** | 1.1 |
+| Fly, rewired | 0/128 | – | 0.50 | – | 1.2 |
+| Fly, random | 0/128 | – | 0.50 | – | 2.1 |
+| Frame difference | 94/128 | 0.17 s | 0.89 | 0.66 | 0.01 |
+| Farneback optical flow | 128/128 | 0.36 s | 1.00 | 0.16 | 0.13 |
+
+**Honest reading:** the wiring clearly matters. Against frame differencing the fly warns
+**twice as early** and knows the side much better, but misses more. Dense optical flow beats
+both; the fly circuit's case is that it's tiny (≈0.5 M ops/frame, no OpenCV) and could move onto
+the robot's chip like the kit's `fly-escape` module. Don't pitch "better than optical flow".
+
+Model settings were chosen on tuning walks (seeds 200–201) and scored on separate walks
+(seeds 100–107). Everything marked `ASSUMED` in the code is physiology or optics, not wiring.
+
+---
+
+## Get it running (10 minutes)
+
+You need macOS or Linux, `git`, [`uv`](https://docs.astral.sh/uv/) and Python 3.11+.
 
 ```bash
+git clone https://github.com/Krishnan9074/Flybrain-blindguide.git
+cd Flybrain-blindguide
 uv sync
-uv run flydeck            # opens in a window on a Mac, in the web browser elsewhere
+uv run pytest demos/fly-flow -q          # 5 tests, should all pass
 ```
 
-USB and the simulator work this way. On macOS, Bluetooth needs the app: macOS stops a program started from Terminal when it touches Bluetooth. Each demo also runs on its own, e.g. `uv run fly-compass --mock --open`.
+The FlyWire-derived kernels are committed (`demos/fly-flow/src/fly_flow/kernels/*.json`),
+so you do **not** need the 852 MB connectome download to run anything. To rebuild them:
 
-To build the app yourself on an Apple Silicon Mac: `uv run flydeck build-app` writes `dist/Flydeck.app` and `dist/Flydeck-<version>-macos-arm64.dmg` (`install-app` builds it and puts it in `~/Applications`).
+```bash
+uv run flybrain-data download --only annotations
+uv run flybrain-data download --only column_assignment
+uv run flybrain-data download --only connections      # 852 MB, ~15 min
+uv run python -m fly_flow.kernels                      # prints each subtype's arms
+```
 
-## Start here
+## What to run
 
-| Read | For |
+```bash
+# 1. Benchmark every brain on synthetic walks (~5 min), writes bench_results.json
+uv run fly-flow-bench
+
+# 2. Watch it in the simulator: dashboard at http://127.0.0.1:8815
+uv run fly-flow --mock --walk --open
+
+# 3. Real camera, no robot. Records frames for RAFT. Run from your own Terminal (camera permission)
+uv run fly-flow --watch --webcam 0 --duration 60 --record recordings/approach.npz --open
+
+# 4. Score recordings against RAFT ground truth
+uv run --with torch --with torchvision python -m fly_flow.raft recordings/*.npz
+
+# 5. On the robot (Bittle X over Bluetooth, Grove Vision AI V2 camera on its own USB-C cable)
+uv run flybrain-bittle ble-run -- uv run fly-flow --ble BittleXX --walk --i-have-space --ttc-n 7.2 --open
+```
+
+Useful flags: `--brain fly-rewired` / `frame-diff/4` / `farneback-divergence/4` to film the
+same scene with another brain, `--no-voice`, `--rotate` (mouth camera sits turned; default 90),
+`--ttc-n` (time-to-contact exponent; `fly-flow-bench` prints the fitted value, 7.2 last run).
+
+### Recording protocol (for the real-footage numbers)
+
+Hold the camera at knee height, walk slowly forward and let it bob. Keep the path clear for the
+first 6 s (it sets its stop threshold). Three 60 s clips into `recordings/`:
+
+1. `approach.npz`: a person walks straight at the camera 4 to 5 times, from left, centre and right.
+2. `passby.npz`: a person crosses in front, 1 to 2 m away, 4 to 5 times. It should *not* stop.
+3. `mixed.npz`: hallway, a door swinging toward you, a soft ball rolled at it, people passing.
+
+`recordings/` and `*.npz` are gitignored. Share clips some other way if needed.
+
+---
+
+## Where things live
+
+| Path | What |
 |---|---|
-| [docs/hardware.md](docs/hardware.md) | What the XIAO ESP32-S3 and Petoi Bittle X can do, how to control them, and where the model should run |
-| [docs/data.md](docs/data.md) | Which connectome datasets to use and which circuits to extract |
-| [docs/tools-and-simulators.md](docs/tools-and-simulators.md) | Existing models, simulators and deployment tools |
-| [docs/models.md](docs/models.md) | Model families that fit the rules, required controls, and what gets pretrained |
-| [docs/project-ideas.md](docs/project-ideas.md) | Projects sized for 5 hours, and the maze |
-| [docs/demo-plan.md](docs/demo-plan.md) | Plan for the reference demo: a robot dog walking a maze on fly circuits |
-| [tutorials/](tutorials/README.md) | Tutorial outline |
+| `demos/fly-flow/src/fly_flow/kernels.py` | Reads T4/T5 input positions and weights from FlyWire; builds rewired/random controls |
+| `demos/fly-flow/src/fly_flow/kernels/*.json` | The built kernels (connectome, rewired, random) |
+| `demos/fly-flow/src/fly_flow/motion.py` | The circuit: T4/T5 correlators → LPLC2 → side; baselines; `TTCForecast` |
+| `demos/fly-flow/src/fly_flow/scene.py` | Synthetic walking camera with approaching and crossing objects (known answers) |
+| `demos/fly-flow/src/fly_flow/bench.py` | Scores all brains at the same false-stop budget |
+| `demos/fly-flow/src/fly_flow/raft.py` | RAFT labels real recordings; scores all brains against it |
+| `demos/fly-flow/src/fly_flow/cli.py` | The robot loop: camera → brain → stop, back off, speak; `--record` |
+| `demos/fly-flow/README.md` | Short technical notes for the demo |
+| everything else | The Neuraffica starter kit (robot link, data tools, other demos) |
 
-## Layout
+## Open work, in priority order
 
-| Path | Contents |
-|---|---|
-| `packages/flybrain-data` | Download connectome data, extract circuits as small signed sparse matrices ("circuit packs"), build rewired and random controls |
-| `packages/flybrain-models` | Connectome reservoirs, hand-wired fly circuits (motion, looming, compass, mushroom body), gait generator, baselines |
-| `packages/flybrain-edge` | Export models to C for the ESP32-S3, robot link (USB / BLE / UART), on-device benchmark harness |
-| `firmware/xiao-esp32s3` | Firmware for the XIAO ESP32-S3 Sense: camera, inference runtime, link to the robot |
-| `firmware/bittle` | Notes and patches for Petoi OpenCat firmware on the Bittle X |
-| `sim/` | Bittle simulation environment with the same command interface as the real robot |
-| `models/` | Pretrained model zoo (weights are released as downloads, not committed) |
-| `demos/` | Reference demos, and `hello-robot`, the template for new ones |
-| `apps/flydeck` | Flydeck, the app that finds the robot and starts demos (`uv run flydeck build-app` builds the Mac app) |
-| `packages/flybrain-demo-api` | The small API a demo uses to appear in Flydeck (no dependencies) |
-| `tutorials/` | Step-by-step notebooks and guides |
-| `tools/` | Scripts for organizers: dataset recording, device flashing |
-| `data/` | Local cache for downloaded connectome files (gitignored) |
+1. **Real recordings + RAFT scores** (protocol above). These are the numbers for the video.
+2. **Real robot run.** Plug the Grove Vision AI V2 into the laptop by its own USB-C cable (it
+   shows as `/dev/cu.wchusbserial…`), robot over Bluetooth. Film one approach and one pass-by.
+3. **Video before 16:00:** robot stopping + voice, the results table, the rewired brain failing
+   on the same scene. Upload unlisted to YouTube, submit via the form on the Flydeck page.
+4. Stretch: port the circuit to C for the robot's ESP32, as `firmware/bittle/fly_escape` does.
 
-## Setup (command line)
+## Known gaps
 
-Requires [uv](https://docs.astral.sh/uv/) and Python 3.11 or newer.
+- The robot's own camera was not connected in our first session; only the laptop webcam path is tested on real frames.
+- Temporal filters (which inputs are fast/slow, ON/OFF) and the 5° per eye column are assumptions from the literature, not from the wiring.
+- Synthetic walks are a model of a Bittle's gait; real numbers may differ.
 
-```bash
-uv sync
-uv run fly-compass --mock   # the demo on a simulated dog; dashboard at http://127.0.0.1:8765
-```
+## Credits and license
 
-## Data credit
-
-Connectome data comes from the FlyWire consortium (Dorkenwald et al. 2024; Schlegel et al. 2024) and Janelia FlyEM, under CC BY 4.0. See [docs/data.md](docs/data.md).
-
-## License
-
-Copyright (c) 2026 Neuraffica, Inc.
-
-Licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). You may use, modify and share this code for noncommercial purposes, including research and hackathon projects. For commercial use, contact Neuraffica.
+FlyWire FAFB v783 (Dorkenwald et al. 2024; Schlegel et al. 2024, Nature) and eye-column
+assignments (Matsliah et al. 2024, Nature), CC BY 4.0. RAFT: Teed & Deng 2020 (torchvision).
+Starter kit © 2026 Neuraffica, Inc., PolyForm Noncommercial 1.0.0. See [LICENSE.md](LICENSE.md),
+which applies to this whole repository.

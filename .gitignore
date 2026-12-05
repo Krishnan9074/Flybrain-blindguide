@@ -31,3 +31,8 @@ dist/
 
 # Local artwork rendering and verification scratch files
 /work/
+
+# fly-flow outputs
+bench_results.json
+recordings/
+*.npz
