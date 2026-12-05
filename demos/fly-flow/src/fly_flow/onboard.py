@@ -289,7 +289,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--test", action="store_true", help="ask the board for one pretend stop, to try the alert and the dog")
     ap.add_argument("--duration", type=float, default=None)
     ap.add_argument("--min-loom", type=float, default=0.0,
-                    help="ignore the board's stops weaker than this (its own floor is 1.2e-4)")
+                    help="ignore the board's stops weaker than this (its own floor is 3.0e-4)")
     ap.add_argument("--http-port", type=int, default=8817, help="the page that shows the signal and drives the dog")
     ap.add_argument("--open", action="store_true", help="open that page in the browser")
     ap.add_argument("--no-page", action="store_true")
