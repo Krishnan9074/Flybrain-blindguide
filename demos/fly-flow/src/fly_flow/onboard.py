@@ -140,7 +140,7 @@ class Listener:
                 print(f"fly-onboard: ignored a stop ({why})", flush=True)
                 return
             walking = self.bot is not None and self.gait in WALKING
-            self.busy_until = time.monotonic() + (DODGE_S + 1.5 if walking else 0.0)
+            self.busy_until = time.monotonic() + (max(DODGE_S, STOP_S) + 1.5 if walking else 0.0)
             self.stops += 1
             said = self.alert_text(m["side"], m["ttc"])
             print(f"fly-onboard: STOP {m['n']}: {said}  (side {m['side']:+.2f}, loom {m['loom']:.3g} > {m['thr']:.3g})", flush=True)
@@ -164,12 +164,15 @@ class Listener:
 
     def react(self, side: float) -> None:
         """While walking: something on the left, curve right for a moment and walk on; on the
-        right, curve left; straight ahead, stand and wait for the driver. A key pressed
+        right, curve left; straight ahead, stand for 2 s, then walk on. A key pressed
         meanwhile wins: the walk is not resumed over it."""
         gen = self.gen
         try:
             if abs(side) <= 0.25:
                 self.drive("up", "stopped: straight ahead")
+                time.sleep(STOP_S)
+                if self.gen == gen:
+                    self.drive("wkF", "walking on")
                 return
             self.drive("wkR" if side < 0 else "wkL", "dodging")
             time.sleep(DODGE_S)
@@ -270,6 +273,7 @@ async def run_ble(a, listener, stop: threading.Event) -> int:
 
 
 WALKING = {"wkF", "wkL", "wkR", "crF"}  # gaits in which the dog dodges by itself
+STOP_S = 2.0  # how long it stands for something straight ahead before walking on
 DODGE_S = 1.6  # how long it curves away before walking on
 
 
