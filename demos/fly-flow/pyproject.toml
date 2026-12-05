@@ -13,6 +13,7 @@ dependencies = [
     "opencv-python-headless",
     "pillow",
     "pyserial",
+    "bleak",
     "pandas",
     "pyarrow",
 ]
@@ -22,6 +23,7 @@ fly-flow = "fly_flow.cli:main"
 fly-flow-bench = "fly_flow.bench:main"
 fly-lead = "fly_flow.lead:main"
 fly-collect = "fly_flow.collect:main"
+fly-onboard = "fly_flow.onboard:main"
 
 # This line makes the demo appear in Flydeck (after `uv sync`).
 [project.entry-points."flybrain.demos"]

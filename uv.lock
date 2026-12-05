@@ -211,6 +211,7 @@ name = "fly-flow"
 version = "0.0.1"
 source = { editable = "demos/fly-flow" }
 dependencies = [
+    { name = "bleak" },
     { name = "dog-follow" },
     { name = "fly-pursuit" },
     { name = "flybrain-data" },
@@ -227,6 +228,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "bleak" },
     { name = "dog-follow", editable = "demos/dog-follow" },
     { name = "fly-pursuit", editable = "demos/fly-pursuit" },
     { name = "flybrain-data", editable = "packages/flybrain-data" },

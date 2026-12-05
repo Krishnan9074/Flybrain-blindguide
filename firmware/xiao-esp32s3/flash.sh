@@ -1,9 +1,10 @@
 #!/bin/sh
-# Build flycam and flash it to a XIAO ESP32-S3 Sense on USB.
+# Build a sketch of this folder and flash it to a XIAO ESP32-S3 Sense on USB.
 #
-#   firmware/xiao-esp32s3/flash.sh                      # the first /dev/cu.usbmodem* port
-#   firmware/xiao-esp32s3/flash.sh /dev/cu.usbmodem2101
-#   firmware/xiao-esp32s3/flash.sh --build-only
+#   firmware/xiao-esp32s3/flash.sh flybrain                       # the fly circuit on the board
+#   firmware/xiao-esp32s3/flash.sh flycam                         # JPEG camera
+#   firmware/xiao-esp32s3/flash.sh flybrain /dev/cu.usbmodem2101  # a given port
+#   firmware/xiao-esp32s3/flash.sh flybrain --build-only
 #
 # Needs arduino-cli (brew install arduino-cli) and, once:
 #   arduino-cli core install esp32:esp32 --additional-urls \
@@ -13,12 +14,14 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 fqbn="esp32:esp32:XIAO_ESP32S3:PSRAM=opi,USBMode=hwcdc,CDCOnBoot=default"
-out="${TMPDIR:-/tmp}/flycam-build"
+sketch="${1:?which sketch: flybrain or flycam}"
+shift
+out="${TMPDIR:-/tmp}/$sketch-build"
 
-arduino-cli compile --fqbn "$fqbn" --build-path "$out" "$here/flycam"
+arduino-cli compile --fqbn "$fqbn" --build-path "$out" "$here/$sketch"
 [ "${1:-}" = "--build-only" ] && exit 0
 
 port="${1:-$(ls /dev/cu.usbmodem* 2>/dev/null | head -1)}"
 [ -n "$port" ] || { echo "no /dev/cu.usbmodem* port: plug the board in, or give its port" >&2; exit 1; }
-arduino-cli upload --fqbn "$fqbn" --build-path "$out" -p "$port" "$here/flycam"
-echo "flashed $port. Check it: uv run fly-collect --probe"
+arduino-cli upload --fqbn "$fqbn" --build-path "$out" -p "$port" "$here/$sketch"
+echo "flashed $sketch to $port"
