@@ -34,6 +34,9 @@ from .scene import FPS
 
 BRAINS = tuple(models())
 DEFAULT_BRAIN = "fly-connectome"
+# Lowest stop threshold per brain family, so a still camera during calibration (output ~0) cannot
+# set a threshold any flicker crosses. ~75th percentile of each brain on a real 75 s walking clip.
+FLOOR = {"fly": 2.5e-5, "frame-diff": 0.13, "farneback-divergence": 0.16}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -53,6 +56,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--brain", choices=BRAINS, default="fly-connectome")
     ap.add_argument("--calibrate", type=float, default=6.0, help="seconds to set the threshold")
     ap.add_argument("--margin", type=float, default=1.5, help="threshold = margin x calm maximum")
+    ap.add_argument("--threshold", type=float, default=None, help="fixed stop threshold (skips calibration)")
     ap.add_argument("--no-voice", action="store_true", help="do not speak the alerts")
     ap.add_argument("--ttc-n", type=float, default=1.0,
                     help="exponent for the time-to-contact forecast (fly-flow-bench prints a fitted n)")
@@ -133,9 +137,15 @@ class Frames:
             self.i += 1
             return x
         if self.kind.startswith("webcam"):
-            ok, img = self.cap.read()
-            if not ok:
-                return None
+            # pace to the mouth camera's ~11 fps: the circuit's delays are in frames
+            while True:
+                ok, img = self.cap.read()
+                if not ok:
+                    return None
+                now = time.monotonic()
+                if now >= getattr(self, "next_t", 0.0):
+                    self.next_t = max(getattr(self, "next_t", now), now - 1 / FPS) + 1 / FPS
+                    break
             g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
             g = cv2.resize(g, (240, int(240 * g.shape[0] / g.shape[1])))  # same scale as the mouth camera
         else:
@@ -244,10 +254,15 @@ def main(argv: list[str] | None = None) -> int:
             ttc = forecast.update(loom)
             ms = (time.perf_counter() - t_step) * 1e3
             n += 1
-            if thr is None:
+            if thr is None and a.threshold is not None:
+                thr = a.threshold
+                state = "walking" if walking else "watching"
+            elif thr is None:
                 calm.append(loom)
                 if now >= a.calibrate and n > 10:
-                    thr = a.margin * max(calm[5:]) + 1e-9  # skip the first frames (filters settle)
+                    floor = 0.0 if a.mock else FLOOR["fly" if a.brain.startswith("fly-") else a.brain.split("/")[0]]
+                    # skip the first frames (filters settle); never below the brain's floor
+                    thr = max(a.margin * max(calm[5:]), floor)
                     state = "walking" if walking else "watching"
             elif loom > thr and now >= cooldown_until:
                 stops += 1

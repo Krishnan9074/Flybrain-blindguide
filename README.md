@@ -57,7 +57,28 @@ both; the fly circuit's case is that it's tiny (≈0.5 M ops/frame, no OpenCV) a
 the robot's chip like the kit's `fly-escape` module. Don't pitch "better than optical flow".
 
 Model settings were chosen on tuning walks (seeds 200–201) and scored on separate walks
-(seeds 100–107). Everything marked `ASSUMED` in the code is physiology or optics, not wiring.
+(seeds 100–107).
+
+### Real footage (laptop webcam at 11 fps, labelled by RAFT)
+
+RAFT optical flow on 240 px frames gives each moment a time to contact; "danger" is RAFT
+TTC < 1 s or < 2 s (both fixed in advance; a 10% frame border is ignored so people leaving
+the frame don't count). Same false-stop budget for every brain.
+
+`walk.npz`: 75 s, a person crossing in front and walking at the camera.
+
+| Brain | AUC @1 s | AUC @2 s | Danger windows caught @2 s |
+|---|---|---|---|
+| **Fly, FlyWire wiring** | **0.72** | **0.82** | **12/54** |
+| Fly, rewired | 0.52 | 0.61 | 11/54 |
+| Fly, random | 0.50 | 0.50 | 0/54 |
+| Frame difference | 0.86 | 0.91 | 6/54 |
+| Farneback optical flow | 0.86 | 0.89–0.91 | 15–27/54 |
+
+The wiring still matters on real frames. At the same false-stop budget the fly catches twice
+what frame differencing does, but ranks worse overall; Farneback is best. RAFT itself takes
+86 ms/frame on a laptop CPU, 75× the fly circuit. (`approach.npz`, a seated lean-in where any
+motion means danger, is a weak test: fly 0.80 vs rewired 0.47 @2 s, frame difference 0.99.) Everything marked `ASSUMED` in the code is physiology or optics, not wiring.
 
 ---
 
@@ -134,7 +155,8 @@ first 6 s (it sets its stop threshold). Three 60 s clips into `recordings/`:
 
 ## Open work, in priority order
 
-1. **Real recordings + RAFT scores** (protocol above). These are the numbers for the video.
+1. **More real recordings** with the camera facing *forward* at knee height while walking
+   (ours so far look up at the ceiling). Score: `python -m fly_flow.raft recordings/*.npz`.
 2. **Real robot run.** Plug the Grove Vision AI V2 into the laptop by its own USB-C cable (it
    shows as `/dev/cu.wchusbserial…`), robot over Bluetooth. Film one approach and one pass-by.
 3. **Video before 16:00:** robot stopping + voice, the results table, the rewired brain failing

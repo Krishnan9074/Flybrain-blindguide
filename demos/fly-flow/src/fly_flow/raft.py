@@ -5,7 +5,8 @@
 
 RAFT (Teed & Deng 2020, torchvision raft_small) gives dense flow between consecutive frames
 at 240 px. Its largest positive divergence in any of the grid cells gives a time to contact,
-TTC = 2 / (divergence x fps); frames with TTC < DANGER_S are "something is coming". RAFT is
+TTC = 2 / (divergence x fps); frames with TTC < 1 s and < 2 s are "something is coming" (both
+are reported, fixed in advance). RAFT is
 the reference only: far too heavy for the robot. Each brain then runs on the same frames at
 32 x 32 and is scored as in bench.py (1 s windows, threshold at 1 false stop per minute).
 """
@@ -17,10 +18,10 @@ import time
 
 import numpy as np
 
-from .bench import GRID, SHAPE, models
+from .bench import GRID, SHAPE, integrate, models
 from .motion import divergence_score
 
-DANGER_S = 1.0
+EDGE_PX = 24  # border ignored by the RAFT ruler (10% of 240 px)
 
 
 def raft_ttc(frames: np.ndarray, fps: float):
@@ -40,7 +41,10 @@ def raft_ttc(frames: np.ndarray, fps: float):
             b = torch.nn.functional.interpolate(b, size=(240, 240), mode="bilinear")
             a, b = tf(a, b)
             flow = net(a, b)[-1][0].permute(1, 2, 0).numpy()
-            div = divergence_score(flow, GRID)  # per frame, in 240-px units
+            # things entering or leaving the frame make a flow discontinuity at the border that
+            # reads as divergence without anything approaching: ignore a 10% margin
+            m = EDGE_PX
+            div = divergence_score(flow[m:-m, m:-m], GRID)  # per frame, in 240-px units
             ttc[i] = 2.0 / (div * fps) if div > 0 else np.inf
     ms = (time.perf_counter() - t0) / max(len(frames) - 1, 1) * 1e3
     return ttc, ms
@@ -70,19 +74,21 @@ def main(argv=None) -> int:
         frames, t = d["frames"], d["t"]
         fps = (len(t) - 1) / (t[-1] - t[0])
         ttc, raft_ms = raft_ttc(frames, fps)
-        danger = ttc < DANGER_S
         small = np.stack([cv2.resize(f.astype(np.float32) / 255, SHAPE[::-1], interpolation=cv2.INTER_AREA)
                           for f in frames])
-        print(f"\n{path}: {len(frames)} frames at {fps:.1f} fps, {danger.mean():.0%} frames with RAFT TTC < "
-              f"{DANGER_S} s; RAFT {raft_ms:.0f} ms/frame")
-        print(f"{'model':24} {'AUC':>6} {'danger windows caught':>22} {'ms/frame':>9} {'x cheaper than RAFT':>20}")
+        print(f"\n{path}: {len(frames)} frames at {fps:.1f} fps; RAFT {raft_ms:.0f} ms/frame; frames with "
+              f"RAFT TTC < 1 s: {(ttc < 1).mean():.0%}, < 2 s: {(ttc < 2).mean():.0%}")
+        print(f"{'model':24} {'AUC@1s':>7} {'caught@1s':>10} {'AUC@2s':>7} {'caught@2s':>10} {'ms/frame':>9} "
+              f"{'x cheaper than RAFT':>20}")
         for name, make in models().items():
             m = make()
             t0 = time.perf_counter()
             L = np.array([m.step(x)["loom"] for x in small])
             ms = (time.perf_counter() - t0) / len(small) * 1e3
-            s = score_windows(L, danger, fps)
-            print(f"{name:24} {s['auc']!s:>6} {s['hits']:>11}/{s['windows']:<10} {ms:>9.3f} {raft_ms / ms:>20.0f}")
+            L = integrate(L)
+            a, b = score_windows(L, ttc < 1.0, fps), score_windows(L, ttc < 2.0, fps)
+            print(f"{name:24} {a['auc']!s:>7} {a['hits']:>5}/{a['windows']:<4} {b['auc']!s:>7} "
+                  f"{b['hits']:>5}/{b['windows']:<4} {ms:>9.3f} {raft_ms / ms:>20.0f}")
     return 0
 
 
