@@ -35,7 +35,7 @@ BRAINS = tuple(models())
 DEFAULT_BRAIN = "fly-connectome"
 # Lowest stop threshold per brain family, so a still camera during calibration (output ~0) cannot
 # set a threshold any flicker crosses. ~75th percentile of each brain on a real 75 s walking clip.
-FLOOR = {"fly": 2.5e-5, "frame-diff": 0.13, "farneback-divergence": 0.16}
+FLOOR = {"fly": 1.2e-4, "frame-diff": 0.13, "farneback-divergence": 0.16}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -50,6 +50,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--camera-port", default="", help="Grove Vision AI V2 serial port (default: probe)")
     ap.add_argument("--rotate", type=int, choices=[0, 90, 180, 270], default=90,
                     help="turn the mouth camera's image clockwise first (it sits turned; 90 as in dog-follow)")
+    ap.add_argument("--mirror", action="store_true",
+                    help="flip left/right, for a demo facing the camera (your left = the camera's right)")
     ap.add_argument("--webcam", type=int, default=None, metavar="N",
                     help="use laptop webcam N instead of the mouth camera (for testing)")
     ap.add_argument("--brain", choices=BRAINS, default="fly-connectome")
@@ -59,7 +61,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--threshold", type=float, default=None, help="fixed stop threshold (skips calibration)")
     ap.add_argument("--no-voice", action="store_true",
                     help="do not speak the alerts (they play in the ear the danger is on; AirPods work)")
-    ap.add_argument("--ttc-n", type=float, default=1.77,
+    ap.add_argument("--ttc-n", type=float, default=11.4,
                     help="exponent for the time-to-contact forecast (fly-flow-bench prints a fitted n)")
     ap.add_argument("--walk", action="store_true", help="walk forward between stops")
     ap.add_argument("--i-have-space", action="store_true", help="allow --walk on a real robot")
@@ -99,6 +101,7 @@ class Frames:
 
     def __init__(self, a, robot_port):
         self.kind, self.i = "", 0
+        self.mirror = a.mirror
         if a.mock:
             from .scene import make_walk
 
@@ -164,6 +167,8 @@ class Frames:
             self.last_t = t
             img = Image.open(io.BytesIO(jpeg)).convert("L")
             g = np.asarray(img.rotate(-self.rotate, expand=True) if self.rotate else img)
+        if self.mirror:
+            g = g[:, ::-1].copy()
         self.full = g
         return cv2.resize(g.astype(np.float32) / 255.0, SHAPE[::-1], interpolation=cv2.INTER_AREA)
 

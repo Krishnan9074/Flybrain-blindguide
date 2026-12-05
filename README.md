@@ -45,14 +45,17 @@ Nothing is trained. RAFT optical flow is used only as the *ruler* that labels re
 
 | Brain | Stopped in time | Warning before contact | AUC | Side error (−1..+1) | ms/frame |
 |---|---|---|---|---|---|
-| **Fly, FlyWire wiring** | 75/128 | **0.34 s** | 0.87 | **0.34** | 1.2 |
-| Fly, rewired | 0/128 | – | 0.50 | – | 1.3 |
-| Fly, random | 0/128 | – | 0.50 | – | 2.1 |
+| **Fly, FlyWire wiring** | 79/128 | **0.33 s** | 0.84 | **0.38** | 0.6 |
+| Fly, rewired | 29/128 | 0.29 s | 0.56 | 0.37 | 0.6 |
+| Fly, random | 39/128 | 0.21 s | 0.70 | 0.57 | 1.0 |
 | Frame difference | 94/128 | 0.17 s | 0.89 | 0.66 | 0.01 |
 | Farneback optical flow | 128/128 | 0.36 s | 1.00 | 0.16 | 0.13 |
 
 **Honest reading:** the wiring clearly matters. Against frame differencing the fly warns
-**twice as early** and knows the side much better, but misses more (75 vs 94 caught). Dense optical flow beats
+**twice as early** and knows the side much better, but misses more (79 vs 94 caught).
+The motion readout (8 direction cells -> left/right, up/down) is fitted on drifting gratings for
+every wiring alike; it rescues some signal from shuffled wiring too, so the gap is 0.84 vs
+0.56 / 0.70 AUC rather than all-or-nothing. Dense optical flow beats
 both; the fly circuit's case is that it's tiny (≈0.5 M ops/frame, no OpenCV) and could move onto
 the robot's chip like the kit's `fly-escape` module. Don't pitch "better than optical flow".
 
@@ -77,7 +80,8 @@ the frame don't count). Same false-stop budget for every brain.
 
 The wiring still matters on real frames. At the same false-stop budget the fly catches twice
 what frame differencing does, but ranks worse overall; Farneback is best. RAFT itself takes
-86 ms/frame on a laptop CPU, 75× the fly circuit. (`approach.npz`, a seated lean-in where any
+86 ms/frame on a laptop CPU, 75× the fly circuit. (These real-footage scores predate the
+grating-fitted motion readout; re-run `python -m fly_flow.raft recordings/*.npz` to refresh.) (`approach.npz`, a seated lean-in where any
 motion means danger, is a weak test: fly 0.80 vs rewired 0.47 @2 s, frame difference 0.99.) Everything marked `ASSUMED` in the code is physiology or optics, not wiring.
 
 ---
@@ -126,9 +130,12 @@ uv run flybrain-bittle ble-run -- uv run fly-flow --ble BittleXX --walk --i-have
 through the Mac's current output, so connect AirPods and they're used automatically. Check the
 ears with `uv run python -m fly_flow.voice`.
 
+`--mirror` flips left/right for a demo where you face the webcam (your left is the camera's
+right); leave it off when the camera points forward, as it does for a walker or on the robot.
+
 Useful flags: `--brain fly-rewired` / `frame-diff/4` / `farneback-divergence/4` to film the
 same scene with another brain, `--no-voice`, `--rotate` (mouth camera sits turned; default 90),
-`--ttc-n` (time-to-contact exponent; default 1.77, the value `fly-flow-bench` fitted).
+`--ttc-n` (time-to-contact exponent; default 11.4, the value `fly-flow-bench` fitted).
 
 ### Recording protocol (for the real-footage numbers)
 

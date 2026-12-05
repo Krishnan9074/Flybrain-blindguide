@@ -44,12 +44,13 @@ def load_kernels(variant: str = "connectome") -> dict:
 
 
 def sample(img: np.ndarray, dx: float, dy: float) -> np.ndarray:
-    """out[p] = img[p + (dx, dy)], bilinear. ponytail: wraps at edges, BORDER crops it."""
-    ix, iy = int(np.floor(dx)), int(np.floor(dy))
-    fx, fy = dx - ix, dy - iy
-    r = lambda a, sx, sy: np.roll(a, (-sy, -sx), axis=(0, 1))  # noqa: E731
-    return ((1 - fx) * (1 - fy) * r(img, ix, iy) + fx * (1 - fy) * r(img, ix + 1, iy)
-            + (1 - fx) * fy * r(img, ix, iy + 1) + fx * fy * r(img, ix + 1, iy + 1))
+    """out[p] = img[p + (dx, dy)], bilinear. Edge pixels repeat beyond the frame: wrapping
+    would copy one edge onto the other and make a unit on the right see an object on the left."""
+    import cv2
+
+    M = np.float32([[1, 0, dx], [0, 1, dy]])
+    return cv2.warpAffine(img, M, img.shape[::-1], flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                          borderMode=cv2.BORDER_REPLICATE)
 
 
 @dataclass
@@ -122,8 +123,8 @@ class FlyMotion:
         H, W = frame.shape
         flow = np.zeros((H, W, 2), np.float32)
         energy = np.zeros((H, W), np.float32)
-        for st, resp in r.items():
-            flow += resp[..., None] * self.pref.get(st, np.zeros(2))
+        for i, (st, resp) in enumerate(r.items()):
+            flow += resp[..., None] * self.readout[i]
             energy += resp
         if self.pool > 1:
             import cv2
@@ -144,32 +145,50 @@ class FlyMotion:
 
     # ---- calibration: which way does each subtype prefer? ---------------------------------
     def calibrate(self, period: float | None = None, speed: float | None = None, frames: int = 40):
+        """Measure each subtype's direction tuning with drifting gratings, then fit the linear
+        readout (subtypes -> horizontal, vertical motion) that the lobula plate's wide-field cells
+        perform. A least-squares readout, not unit vectors per subtype: the subtypes are tilted
+        and unequal in gain, and summing unit vectors let vertical motion leak into left/right.
+        Gratings only (16 directions, 2 speeds) plus full-field flicker that must read as zero.
+        The same procedure runs for the shuffled controls."""
         H, W = self.shape
         period = period or 6 * self.px_per_column  # grating matched to the arm spacing
         speed = speed or self.px_per_column / 2
         yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-        dirs = np.deg2rad(np.arange(0, 360, 45))
-        resp = {st: [] for st in self.kernels}
-        for th in dirs:
-            u = np.array([np.cos(th), np.sin(th)], np.float32)
+        names = list(self.kernels)
+        b = BORDER
+
+        def mean_resp(stim) -> np.ndarray:
             self.reset()
-            acc = {st: 0.0 for st in self.kernels}
+            acc = np.zeros(len(names))
             for t in range(frames):
-                g = 0.5 + 0.5 * np.sin(2 * np.pi * ((xx * u[0] + yy * u[1]) - speed * t) / period)
-                r = self._subtypes(g)
+                r = self._subtypes(stim(t))
                 if t >= frames // 2:
-                    for st in acc:
-                        acc[st] += float(r[st][BORDER:-BORDER, BORDER:-BORDER].mean())
-            for st in acc:
-                resp[st].append(acc[st])
-        for st, R in resp.items():
-            R = np.asarray(R)
-            v = (R[:, None] * np.stack([np.cos(dirs), np.sin(dirs)], 1)).sum(0)
-            s = R.sum() + 1e-12
-            self.dsi[st] = float(np.linalg.norm(v) / s)
+                    acc += [float(r[st][b:-b, b:-b].mean()) for st in names]
+            return acc
+
+        dirs = np.deg2rad(np.arange(0, 360, 22.5))
+        rows, targets = [], []
+        for sp in (speed, 2 * speed):
+            for th in dirs:
+                u = np.array([np.cos(th), np.sin(th)], np.float32)
+                rows.append(mean_resp(lambda t, u=u, sp=sp: 0.5 + 0.5 * np.sin(
+                    2 * np.pi * ((xx * u[0] + yy * u[1]) - sp * t) / period)))
+                targets.append(u)
+        for f in (0.1, 0.25):  # full-field flicker: no motion, must decode to zero
+            rows.append(mean_resp(lambda t, f=f: np.full((H, W), 0.5 + 0.4 * np.sin(2 * np.pi * f * t),
+                                                        np.float32)))
+            targets.append(np.zeros(2, np.float32))
+        R, V = np.asarray(rows), np.asarray(targets)
+        scale = float(R[:-2].sum(1).mean()) or 1.0  # keep flow in the same units as the responses
+        lam = 1e-3 * float((R ** 2).sum(0).mean())  # small ridge: controls can be near-degenerate
+        self.readout = np.linalg.solve(R.T @ R + lam * np.eye(len(names)), R.T @ (V * scale))
+        for i, st in enumerate(names):  # tuning summary, for reporting only
+            Rs = R[: len(dirs), i]
+            v = (Rs[:, None] * np.stack([np.cos(dirs), np.sin(dirs)], 1)).sum(0)
+            self.dsi[st] = float(np.linalg.norm(v) / (Rs.sum() + 1e-12))
             self.pref[st] = (v / (np.linalg.norm(v) + 1e-12)).astype(np.float32)
         self.reset()
-
 
 def lplc2(flow: np.ndarray, grid: int = 3) -> tuple[float, float]:
     """Max over a grid x grid array of LPLC2 units (plus a central one when grid is even) of the
