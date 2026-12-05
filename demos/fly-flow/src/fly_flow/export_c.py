@@ -77,10 +77,13 @@ def render(variant: str = "connectome") -> str:
             L.append(f"    {{{chan}, {arm}, {ix}, {iy}, {c_float(alpha)}, {c_float(fx)}, {c_float(fy)}, {c_float(w)}}},  // {it}")
         L.append("  },")
     L.append("};")
-    L.append("// preferred direction of each subtype (x right, y down), from drifting gratings")
+    L.append("// each subtype's share of horizontal and vertical motion (x right, y down): the readout")
+    L.append("// FlyMotion.calibrate() fits to drifting gratings")
     L.append("static const float FF_PREF[FF_SUBTYPES][2] = {")
+    names = list(m.kernels)
     for st, _ in t:
-        L.append(f"  {{{c_float(m.pref[st][0])}, {c_float(m.pref[st][1])}}},  // {st}")
+        rx, ry = m.readout[names.index(st)]
+        L.append(f"  {{{c_float(rx)}, {c_float(ry)}}},  // {st}")
     L.append("};")
     return "\n".join(L) + "\n"
 

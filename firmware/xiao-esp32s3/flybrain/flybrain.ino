@@ -32,8 +32,8 @@
 #define VERSION "0.1.0"
 #define CAM 96                 // camera frame, CAM x CAM gray; 3 x 3 pixels average into one
 #define CALIBRATE_S 6.0f       // as fly-flow: the first seconds set the threshold (keep the path clear)
-#define FLOOR 2.5e-5f          // never stop below this (fly-flow's floor for the fly brain)
-#define TTC_N 1.77f            // exponent of the time-to-contact forecast (fitted by fly-flow-bench)
+#define FLOOR 1.2e-4f          // never stop below this (fly-flow's floor for the fly brain)
+#define TTC_N 11.4f             // exponent of the time-to-contact forecast (fitted by fly-flow-bench)
 #define COOLDOWN_MS 3000       // after a stop: the dog's own backing off must not trigger another
 #define DOG_RX D7
 #define DOG_TX D6

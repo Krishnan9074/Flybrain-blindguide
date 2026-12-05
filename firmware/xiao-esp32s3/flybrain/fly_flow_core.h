@@ -27,7 +27,8 @@ static unsigned char ff_started;
 static void ff_init(void *mem) { ff_lp = (float *)mem; ff_started = 0; }
 static void ff_reset(void) { ff_started = 0; }
 
-static inline int ff_wrap(int v, int n) { v %= n; return v < 0 ? v + n : v; }
+// edge pixels repeat beyond the frame, as in motion.sample()
+static inline int ff_wrap(int v, int n) { return v < 0 ? 0 : v >= n ? n - 1 : v; }
 
 // mean of f over rows y0..y1-1, cols x0..x1-1
 static double ff_mean(const float *f, int y0, int y1, int x0, int x1) {

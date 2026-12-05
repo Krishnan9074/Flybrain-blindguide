@@ -64,14 +64,15 @@ static const ff_tap_t FF_TAPS[FF_SUBTYPES][FF_MAX_TAPS] = {
     {1, 1, 0, 2, 0.35f, 0.0f, 0.424f, 0.3456868f},  // Tm9
   },
 };
-// preferred direction of each subtype (x right, y down), from drifting gratings
+// each subtype's share of horizontal and vertical motion (x right, y down): the readout
+// FlyMotion.calibrate() fits to drifting gratings
 static const float FF_PREF[FF_SUBTYPES][2] = {
-  {-0.877005517f, 0.480480254f},  // T4a
-  {0.945545971f, -0.325488538f},  // T4b
-  {0.015359276f, 0.999882042f},  // T4c
-  {0.0143432664f, -0.999897122f},  // T4d
-  {-0.759051025f, 0.651031137f},  // T5a
-  {0.704836607f, -0.709369659f},  // T5b
-  {-0.0272676833f, 0.999628186f},  // T5c
-  {-0.0198417343f, -0.999803126f},  // T5d
+  {-19.6881786f, 0.531338794f},  // T4a
+  {17.9676142f, 1.2753989f},  // T4b
+  {4.23329588f, 5.36096407f},  // T4c
+  {0.21818466f, -1.52497067f},  // T4d
+  {-24.5744111f, -0.463239606f},  // T5a
+  {22.4229988f, -1.4763897f},  // T5b
+  {7.03152333f, 9.37330649f},  // T5c
+  {-6.44251345f, -9.74767741f},  // T5d
 };
