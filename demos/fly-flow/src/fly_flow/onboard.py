@@ -82,6 +82,7 @@ class Listener:
         self.stops = 0
         self.last_frame = 0.0
         self.seen_frames = 0
+        self.gen = 0  # counts the driver's commands, so a dodge never overrides a newer one
         self.busy_until = 0.0  # stops before this are the dog's own back-off shaking the camera
         self.hub = None  # a FrameHub when the drive page is up
         self.view = {"state": "waiting for the board...", "stops": 0, "alert": "", "gait": "", "loom": 0, "thr": None}
@@ -118,6 +119,7 @@ class Listener:
             return {"ok": False, "error": "unknown command"}
         if self.bot is None:
             return {"ok": False, "error": "no dog connected: start with --dog"}
+        self.gen += 1
         self.drive(skill)
         return {"ok": True}
 
@@ -137,17 +139,16 @@ class Listener:
                 why = "the dog was backing off" if time.monotonic() < self.busy_until else f"loom {m['loom']:.3g} below --min-loom"
                 print(f"fly-onboard: ignored a stop ({why})", flush=True)
                 return
-            self.busy_until = time.monotonic() + 30.0  # until back_off says it is done
-            if not self.bot:
-                self.busy_until = 0.0
+            walking = self.bot is not None and self.gait in WALKING
+            self.busy_until = time.monotonic() + (DODGE_S + 1.5 if walking else 0.0)
             self.stops += 1
             said = self.alert_text(m["side"], m["ttc"])
             print(f"fly-onboard: STOP {m['n']}: {said}  (side {m['side']:+.2f}, loom {m['loom']:.3g} > {m['thr']:.3g})", flush=True)
             if self.voice:
                 self.voice.say(said, m["side"])
             self.show(stops=self.stops, alert=said)
-            if self.bot:
-                threading.Thread(target=self.back_off, daemon=True).start()
+            if walking:
+                threading.Thread(target=self.react, args=(m["side"],), daemon=True).start()
         elif m["kind"] == "frame":
             self.seen_frames += 1
             self.show(loom=m["loom"], thr=m["thr"], ms=m["ms"], fps=m["fps"],
@@ -161,19 +162,23 @@ class Listener:
             if m["kind"] == "state":
                 self.show(state=m["state"])
 
-    def back_off(self) -> None:
+    def react(self, side: float) -> None:
+        """While walking: something on the left, curve right for a moment and walk on; on the
+        right, curve left; straight ahead, stand and wait for the driver. A key pressed
+        meanwhile wins: the walk is not resumed over it."""
+        gen = self.gen
         try:
-            self.bot.skill("bkF", timeout=4.0)
-            time.sleep(0.8)
-            self.bot.skill("up", timeout=5.0)
-            self.gait = "up"
-            self.show(gait="up (stopped)")
-            if self.a.walk:
-                self.drive("wkF")
+            if abs(side) <= 0.25:
+                self.drive("up", "stopped: straight ahead")
+                return
+            self.drive("wkR" if side < 0 else "wkL", "dodging")
+            time.sleep(DODGE_S)
+            if self.gen == gen:
+                self.drive("wkF", "walking on")
         except Exception as e:  # noqa: BLE001
             print(f"fly-onboard: could not move the dog: {e}", file=sys.stderr)
         finally:
-            self.busy_until = time.monotonic() + 1.5  # let the camera settle
+            self.busy_until = time.monotonic() + 1.0  # let the camera settle
 
 
 def commands(a) -> list[bytes]:
@@ -262,6 +267,10 @@ async def run_ble(a, listener, stop: threading.Event) -> int:
             print("fly-onboard: lost the board, reconnecting", flush=True)
             listener.watchdog()
     return 0
+
+
+WALKING = {"wkF", "wkL", "wkR", "crF"}  # gaits in which the dog dodges by itself
+DODGE_S = 1.6  # how long it curves away before walking on
 
 
 def voice_off(bot) -> None:
