@@ -119,7 +119,7 @@ def commands(a) -> list[bytes]:
     out = [b"?\n"]
     if a.rotate is not None:
         out.append(f"R{a.rotate}\n".encode())
-    if a.recalibrate:
+    if a.recalibrate or a.dog is not None:  # the dog has just stood up (or walks): what was calm before is not now
         out.append(b"C\n")
     if a.walk and not a.dog:  # the board walks the dog itself (wired); with --dog the laptop does
         out.append(b"W1\n")
@@ -206,7 +206,9 @@ def main(argv=None) -> int:
         from flybrain_edge.bittle import Bittle, TransportError, open_transport
         from flybrain_edge.bittle.robot import BittleError
 
-        bot = Bittle(open_transport(ble=a.dog))
+        # by name always: the board advertises the same serial service as the dog, and the kit's
+        # nameless search takes whichever of the two it hears louder
+        bot = Bittle(open_transport(ble=a.dog or "Bittle"))
         try:
             bot.connect(boot_timeout=12.0)
             bot.skill("up", timeout=5.0)
