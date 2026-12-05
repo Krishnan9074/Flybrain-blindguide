@@ -7,7 +7,7 @@ in the ear on that side (the Mac's current sound output: AirPods when they are c
 and can pass the stop on to the dog when the board is not wired to it.
 
     uv run flybrain-bittle ble-run -- uv run fly-onboard                  # Bluetooth, alerts only
-    uv run flybrain-bittle ble-run -- uv run fly-onboard --dog            # and move the dog (Bluetooth)
+    uv run flybrain-bittle ble-run -- uv run fly-onboard --dog --open     # and drive the dog: W A S D in the page
     uv run flybrain-bittle ble-run -- uv run fly-onboard --dog --walk --i-have-space
     uv run fly-onboard --usb                                              # the board on its cable
     uv run fly-onboard --usb --test                                       # make the board fake one stop
@@ -82,37 +82,98 @@ class Listener:
         self.stops = 0
         self.last_frame = 0.0
         self.seen_frames = 0
+        self.busy_until = 0.0  # stops before this are the dog's own back-off shaking the camera
+        self.hub = None  # a FrameHub when the drive page is up
+        self.view = {"state": "waiting for the board...", "stops": 0, "alert": "", "gait": "", "loom": 0, "thr": None}
+        self.gait = ""  # what the driver last asked for
+        self.heard = time.monotonic()  # last sign of life from the drive page
+        self.to_board: list[bytes] = []  # commands for the board, sent by the link's own loop
+
+    def show(self, **kw) -> None:
+        self.view.update(kw)
+        if self.hub:
+            self.hub.publish(dict(self.view))
+
+    def drive(self, skill: str, why: str = "") -> None:
+        from flybrain_edge.bittle import protocol as P
+
+        if skill == "rest":
+            self.bot.submit(P.encode_ascii(P.T_REST), echo="d")
+        else:
+            self.bot.skill(skill, wait=False)
+        self.gait = skill
+        self.show(gait=skill + (f" ({why})" if why else ""))
+
+    def on_command(self, cmd: dict) -> dict:
+        from .collect import GAITS
+
+        self.heard = time.monotonic()
+        if cmd.get("cmd") == "ping":
+            return {"ok": True}
+        if cmd.get("cmd") == "calibrate":
+            self.to_board.append(b"C\n")
+            return {"ok": True}
+        skill = GAITS.get(str(cmd.get("value")))
+        if cmd.get("cmd") != "gait" or skill is None:
+            return {"ok": False, "error": "unknown command"}
+        if self.bot is None:
+            return {"ok": False, "error": "no dog connected: start with --dog"}
+        self.drive(skill)
+        return {"ok": True}
+
+    def watchdog(self) -> None:
+        """A walking dog stands if the drive page has been silent for 3 s."""
+        from .collect import DEADMAN_S, MOVING
+
+        if self.bot and self.hub and self.gait in MOVING and time.monotonic() - self.heard > DEADMAN_S:
+            self.drive("up", "page silent")
 
     def line(self, text: str) -> None:
         m = parse(text)
         if m is None:
             return
         if m["kind"] == "stop":
+            if time.monotonic() < self.busy_until or m["loom"] < self.a.min_loom:
+                why = "the dog was backing off" if time.monotonic() < self.busy_until else f"loom {m['loom']:.3g} below --min-loom"
+                print(f"fly-onboard: ignored a stop ({why})", flush=True)
+                return
+            self.busy_until = time.monotonic() + 30.0  # until back_off says it is done
+            if not self.bot:
+                self.busy_until = 0.0
             self.stops += 1
             said = self.alert_text(m["side"], m["ttc"])
             print(f"fly-onboard: STOP {m['n']}: {said}  (side {m['side']:+.2f}, loom {m['loom']:.3g} > {m['thr']:.3g})", flush=True)
             if self.voice:
                 self.voice.say(said, m["side"])
+            self.show(stops=self.stops, alert=said)
             if self.bot:
                 threading.Thread(target=self.back_off, daemon=True).start()
         elif m["kind"] == "frame":
             self.seen_frames += 1
+            self.show(loom=m["loom"], thr=m["thr"], ms=m["ms"], fps=m["fps"],
+                      **({"state": "calibrating: keep the view clear"} if m["thr"] is None else {}))
             if time.monotonic() - self.last_frame >= 2.0:
                 self.last_frame = time.monotonic()
                 thr = "calibrating" if m["thr"] is None else f"thr {m['thr']:.3g}"
                 print(f"fly-onboard: loom {m['loom']:.3g}  {thr}  {m['ms']:.1f} ms/frame on the board, {m['fps']:.1f} frames/s", flush=True)
         else:
             print(f"fly-onboard: board says {text.strip()[len(PREFIX):]}", flush=True)
+            if m["kind"] == "state":
+                self.show(state=m["state"])
 
     def back_off(self) -> None:
         try:
             self.bot.skill("bkF", timeout=4.0)
             time.sleep(0.8)
             self.bot.skill("up", timeout=5.0)
+            self.gait = "up"
+            self.show(gait="up (stopped)")
             if self.a.walk:
-                self.bot.skill("wkF", wait=False)
+                self.drive("wkF")
         except Exception as e:  # noqa: BLE001
             print(f"fly-onboard: could not move the dog: {e}", file=sys.stderr)
+        finally:
+            self.busy_until = time.monotonic() + 1.5  # let the camera settle
 
 
 def commands(a) -> list[bytes]:
@@ -126,7 +187,8 @@ def commands(a) -> list[bytes]:
     return out
 
 
-def run_usb(a, on_line, stop: threading.Event) -> int:
+def run_usb(a, listener, stop: threading.Event) -> int:
+    on_line = listener.line
     import serial
 
     from .cameras import find_xiao_ports
@@ -146,6 +208,9 @@ def run_usb(a, on_line, stop: threading.Event) -> int:
     while not stop.is_set() and (a.duration is None or time.monotonic() - t0 < a.duration):
         for text in lines.feed(ser.read(4096)):
             on_line(text)
+        listener.watchdog()
+        while listener.to_board:
+            ser.write(listener.to_board.pop(0))
         if not tested and time.monotonic() - t0 > 2.0:
             ser.write(b"T\n")
             tested = True
@@ -153,30 +218,49 @@ def run_usb(a, on_line, stop: threading.Event) -> int:
     return 0
 
 
-async def run_ble(a, on_line, stop: threading.Event) -> int:
+async def run_ble(a, listener, stop: threading.Event) -> int:
     from bleak import BleakClient, BleakScanner
 
+    on_line = listener.line
     want = (a.name or "flybrain").lower()
-    print(f"fly-onboard: looking for a Bluetooth device named {want}*", flush=True)
-    dev = await BleakScanner.find_device_by_filter(
-        lambda d, adv: (adv.local_name or d.name or "").lower().startswith(want), timeout=15.0)
-    if dev is None:
-        print("fly-onboard: board not found over Bluetooth: is it powered, and flashed with flybrain?", file=sys.stderr)
-        return 4
-    lines = Lines()
-    async with BleakClient(dev) as client:
-        print(f"fly-onboard: connected to {dev.name}", flush=True)
-        await client.start_notify(NUS_TX, lambda _, data: [on_line(x) for x in lines.feed(bytes(data))])
-        for c in commands(a):
-            await client.write_gatt_char(NUS_RX, c, response=False)
-        t0, tested = time.monotonic(), not a.test
-        while not stop.is_set() and client.is_connected and (a.duration is None or time.monotonic() - t0 < a.duration):
-            await asyncio.sleep(0.1)
-            if not tested and time.monotonic() - t0 > 2.0:
-                await client.write_gatt_char(NUS_RX, b"T\n", response=False)
-                tested = True
-        if client.is_connected and a.walk and not a.dog:
-            await client.write_gatt_char(NUS_RX, b"W0\n", response=False)
+    t0, tested, first = time.monotonic(), not a.test, True
+
+    def over() -> bool:
+        return stop.is_set() or (a.duration is not None and time.monotonic() - t0 >= a.duration)
+
+    while not over():
+        print(f"fly-onboard: looking for a Bluetooth device named {want}*", flush=True)
+        listener.show(state="looking for the board...")
+        dev = await BleakScanner.find_device_by_filter(
+            lambda d, adv: (adv.local_name or d.name or "").lower().startswith(want), timeout=15.0)
+        if dev is None:
+            if first:
+                print("fly-onboard: board not found over Bluetooth: is it powered, and flashed with flybrain?", file=sys.stderr)
+                return 4
+            continue  # it was there before: keep looking (battery, range)
+        lines = Lines()
+        try:
+            async with BleakClient(dev) as client:
+                print(f"fly-onboard: connected to {dev.name}", flush=True)
+                await client.start_notify(NUS_TX, lambda _, data, lines=lines: [on_line(x) for x in lines.feed(bytes(data))])
+                for c in commands(a) if first else [b"?\n"]:
+                    await client.write_gatt_char(NUS_RX, c, response=False)
+                first = False
+                while not over() and client.is_connected:
+                    await asyncio.sleep(0.1)
+                    listener.watchdog()
+                    while listener.to_board:
+                        await client.write_gatt_char(NUS_RX, listener.to_board.pop(0), response=False)
+                    if not tested and time.monotonic() - t0 > 2.0:
+                        await client.write_gatt_char(NUS_RX, b"T\n", response=False)
+                        tested = True
+                if client.is_connected and a.walk and not a.dog:
+                    await client.write_gatt_char(NUS_RX, b"W0\n", response=False)
+        except Exception as e:  # noqa: BLE001 - a dropped link: say so and look again
+            print(f"fly-onboard: Bluetooth link to the board: {e}", file=sys.stderr)
+        if not over():
+            print("fly-onboard: lost the board, reconnecting", flush=True)
+            listener.watchdog()
     return 0
 
 
@@ -193,6 +277,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--recalibrate", action="store_true", help="set the stop threshold again now (keep the view clear for 6 s)")
     ap.add_argument("--test", action="store_true", help="ask the board for one pretend stop, to try the alert and the dog")
     ap.add_argument("--duration", type=float, default=None)
+    ap.add_argument("--min-loom", type=float, default=0.0,
+                    help="ignore the board's stops weaker than this (its own floor is 2.5e-5)")
+    ap.add_argument("--http-port", type=int, default=8817, help="the page that shows the signal and drives the dog")
+    ap.add_argument("--open", action="store_true", help="open that page in the browser")
+    ap.add_argument("--no-page", action="store_true")
     return ap
 
 
@@ -220,14 +309,32 @@ def main(argv=None) -> int:
         print("fly-onboard: dog connected", flush=True)
     listener = Listener(a, bot)
     stop = threading.Event()
-    code = 0
+    code, server = 0, None
+    if not a.no_page:
+        import webbrowser
+        from importlib import resources
+
+        from flybrain_demo_api.web import DashboardServer, FrameHub
+
+        listener.hub = FrameHub()
+        page = resources.files("fly_flow").joinpath("static/onboard.html").read_bytes()
+        try:
+            server = DashboardServer(listener.hub, listener.on_command, port=a.http_port, page=page).start()
+            print(f"fly-onboard: drive and watch at {server.url}", flush=True)
+            if a.open:
+                webbrowser.open(server.url)
+        except OSError as e:
+            print(f"fly-onboard: no drive page (port {a.http_port}: {e})", file=sys.stderr)
+            listener.hub = None
     try:
-        code = run_usb(a, listener.line, stop) if a.usb is not None else asyncio.run(run_ble(a, listener.line, stop))
+        code = run_usb(a, listener, stop) if a.usb is not None else asyncio.run(run_ble(a, listener, stop))
     except KeyboardInterrupt:
         pass
     finally:
         if bot:
             bot.close()
+        if server:
+            server.stop()
     print(f"fly-onboard: done, {listener.stops} stops, {listener.seen_frames} heartbeats")
     return code
 
