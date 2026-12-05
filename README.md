@@ -122,7 +122,10 @@ uv run fly-flow --watch --webcam 0 --duration 60 --record recordings/approach.np
 # 4. Score recordings against RAFT ground truth
 uv run --with torch --with torchvision python -m fly_flow.raft recordings/*.npz
 
-# 5. On the robot (Bittle X over Bluetooth, Grove Vision AI V2 camera on its own USB-C cable)
+# 5. Record what the dog's camera sees, with the gait it was running (demos/fly-flow/README.md)
+uv run fly-collect --probe && uv run fly-collect --name hallway --open
+
+# 6. On the robot (Bittle X over Bluetooth, Grove Vision AI V2 camera on its own USB-C cable)
 uv run flybrain-bittle ble-run -- uv run fly-flow --ble BittleXX --walk --i-have-space --open
 ```
 
@@ -180,6 +183,8 @@ off at every exit; first runs on the floor, over USB (see `packages/flybrain-edg
 | `demos/fly-flow/src/fly_flow/scene.py` | Synthetic walking camera with approaching and crossing objects (known answers) |
 | `demos/fly-flow/src/fly_flow/bench.py` | Scores all brains at the same false-stop budget |
 | `demos/fly-flow/src/fly_flow/raft.py` | RAFT labels real recordings; scores all brains against it |
+| `demos/fly-flow/src/fly_flow/collect.py`, `cameras.py`, `dataset.py` | `fly-collect`: records camera frames + gait labels; reads sessions back |
+| `firmware/xiao-esp32s3/flycam/` | JPEG camera firmware for the XIAO ESP32-S3 Sense (compiles; not yet run) |
 | `demos/fly-flow/src/fly_flow/cli.py` | The robot loop: camera → brain → stop, back off, speak; `--record` |
 | `demos/fly-flow/src/fly_flow/lead.py` | `fly-lead`: rear camera on the owner → pursuit circuit → walk the owner's way |
 | `demos/fly-flow/src/fly_flow/voice.py` | Spoken alerts panned to the danger's side |

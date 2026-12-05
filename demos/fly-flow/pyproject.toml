@@ -12,6 +12,7 @@ dependencies = [
     "numpy",
     "opencv-python-headless",
     "pillow",
+    "pyserial",
     "pandas",
     "pyarrow",
 ]
@@ -20,10 +21,12 @@ dependencies = [
 fly-flow = "fly_flow.cli:main"
 fly-flow-bench = "fly_flow.bench:main"
 fly-lead = "fly_flow.lead:main"
+fly-collect = "fly_flow.collect:main"
 
 # This line makes the demo appear in Flydeck (after `uv sync`).
 [project.entry-points."flybrain.demos"]
 fly-flow = "fly_flow.flydeck:SPEC"
+fly-collect = "fly_flow.collect_flydeck:SPEC"
 
 [build-system]
 requires = ["hatchling"]

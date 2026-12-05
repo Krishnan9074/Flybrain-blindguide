@@ -63,3 +63,46 @@ uv run flybrain-bittle ble-run -- uv run fly-flow --ble BittleXX --walk --i-have
 
 `--brain` picks the brain on the robot too, so the same run can be filmed with the baseline.
 `--webcam 0` uses the laptop camera instead of the mouth camera.
+
+## fly-collect: record what the dog sees
+
+Saves every camera frame with the time it arrived and the gait the dog was running, for
+training and for looking at what the camera really sees. Drive from the dashboard's keyboard
+(W A S D, Q E to spin, Space to stand, Z to rest), or carry the dog with no robot connected.
+
+```bash
+uv run fly-collect --probe                               # camera found? size, frames a second
+uv run fly-collect --name hallway --open                 # camera only
+uv run fly-collect --mock --open                         # no hardware
+uv run flybrain-bittle ble-run -- uv run fly-collect --ble BittleXX --i-have-space --name hallway --open
+```
+
+In Flydeck it is the card "Fly collect" (the app has the Bluetooth permission a terminal lacks).
+
+Cameras (`--camera`, default `auto`): a XIAO ESP32-S3 Sense on USB running `fly_cam_stream`
+(48x48 gray) or [`flycam`](../../firmware/xiao-esp32s3/README.md) (colour JPEG), `grove` for
+the kit's Grove Vision AI V2, a stream address such as `http://192.168.4.1`, `webcam`, `mock`.
+
+A session is a folder under `recordings/` (gitignored):
+
+| File | What |
+|---|---|
+| `frames/000000.jpg` (or `.png`) | the camera's own pictures, not rotated or re-encoded |
+| `frames.csv` | per frame: `t` (s), `unix_time`, `cam_seq`, `cam_ms`, `gait`, `gait_age_s`, yaw/pitch/roll (`--imu`), `mark` |
+| `events.csv` | gait changes, marks (keys 1-9, or typed), recording paused/resumed |
+| `meta.json` | camera, `rotate_cw_deg`, robot, totals, what each column means |
+
+```python
+from fly_flow.dataset import load_session
+s = load_session("recordings/hallway-20261205-131502")
+X, gaits = s.arrays(size=(96, 96), gray=True)      # uint8 frames, upright, and the skill per frame
+```
+
+`uv run fly-collect --to-npz SESSION` writes the `frames.npz` that `python -m fly_flow.raft` scores.
+
+Safety: the legs move only with `--i-have-space`; a walking robot stands by itself if the
+dashboard page stops answering for 3 s; Ctrl-C rests it.
+
+Checked 2026-12-05: the simulator (tests), and the real XIAO on USB with `fly_cam_stream`,
+camera only. **Not yet tried: a real Bittle (keys, deadman, IMU), the Grove camera, `flycam`, WiFi.**
+
