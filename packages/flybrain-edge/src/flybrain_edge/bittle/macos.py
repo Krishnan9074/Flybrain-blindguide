@@ -91,6 +91,11 @@ def info_plist() -> dict:
         "LSUIElement": True,  # no Dock icon, no menu bar
         "LSMinimumSystemVersion": "11.0",
         "NSBluetoothAlwaysUsageDescription": USAGE_TEXT,
+        # Demos that drive the robot over Bluetooth AND read a webcam (fly-flow --webcam) run
+        # through this helper too; declaring it lets macOS ask for the camera instead of
+        # refusing it silently. Nothing is granted without the user's answer.
+        "NSCameraUsageDescription": "flybrain reads the webcam for a demo you started from the "
+        "terminal (for example fly-flow --webcam), while it talks to the robot over Bluetooth.",
     }
 
 

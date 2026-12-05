@@ -232,6 +232,7 @@ def main(argv: list[str] | None = None) -> int:
         webbrowser.open(server.url)
 
     walking = a.walk and bot is not None
+    legs_ok = bot is not None and (a.i_have_space or a.mock)  # safety rule 3: gate leg motion
     calm, thr, stops, n = [], None, 0, 0
     state = "calibrating"
     cooldown_until = 0.0
@@ -288,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
                       f"side {side:+.2f}, ttc {ttc:.2f}s: {said}", flush=True)
                 if voice:
                     voice.say(said, side)  # in the ear the danger is on
-                if bot:
+                if bot and legs_ok:  # backing off moves the legs: only with --i-have-space
                     bot.skill("bkF", timeout=4.0)  # back off for a moment
                     stop.wait(0.8)
                     bot.skill("up", timeout=5.0)
