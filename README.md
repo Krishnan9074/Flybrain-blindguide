@@ -148,6 +148,26 @@ first 6 s (it sets its stop threshold). Three 60 s clips into `recordings/`:
 
 `recordings/` and `*.npz` are gitignored. Share clips some other way if needed.
 
+### Leading the owner: `fly-lead` (rear camera)
+
+The Petoi Intelligent Vision Sensor sits on the dog's back looking **backward** at the owner
+(I2C Grove socket marked SCL SDA +5V GND). The robot's stock camera module reports the owner's
+box; the fly's **pursuit circuit** (LC10a → AOTU019/AOTU025 → DNa02, 265 neurons from FlyWire,
+the same one `fly-pursuit` and `dog-follow` use) turns "the owner is behind my left" into
+"turn left", so the dog curves the way its owner walks and stays in front. If the owner falls
+behind (small box) or isn't seen, it stands and says "Waiting for you."
+
+```bash
+uv run fly-lead --mock                                  # simulated owner veering and falling behind
+uv run fly-lead --port /dev/cu.usbmodem1101             # real robot, legs still: watch and speak
+uv run fly-lead --port /dev/cu.usbmodem1101 --walk --i-have-space
+```
+
+Untested on hardware: whether the stock firmware reads this sensor (it was written for the Grove
+Vision AI), what it detects by default (faces / bodies), and the left/right sign (`--flip`).
+The camera is started with its own lean-toward-target reaction **off** (`XCr~`) and switched
+off at every exit; first runs on the floor, over USB (see `packages/flybrain-edge/NOTES.md`).
+
 ---
 
 ## Where things live
@@ -161,6 +181,8 @@ first 6 s (it sets its stop threshold). Three 60 s clips into `recordings/`:
 | `demos/fly-flow/src/fly_flow/bench.py` | Scores all brains at the same false-stop budget |
 | `demos/fly-flow/src/fly_flow/raft.py` | RAFT labels real recordings; scores all brains against it |
 | `demos/fly-flow/src/fly_flow/cli.py` | The robot loop: camera → brain → stop, back off, speak; `--record` |
+| `demos/fly-flow/src/fly_flow/lead.py` | `fly-lead`: rear camera on the owner → pursuit circuit → walk the owner's way |
+| `demos/fly-flow/src/fly_flow/voice.py` | Spoken alerts panned to the danger's side |
 | `demos/fly-flow/README.md` | Short technical notes for the demo |
 | everything else | The Neuraffica starter kit (robot link, data tools, other demos) |
 

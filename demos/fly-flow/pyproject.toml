@@ -19,6 +19,7 @@ dependencies = [
 [project.scripts]
 fly-flow = "fly_flow.cli:main"
 fly-flow-bench = "fly_flow.bench:main"
+fly-lead = "fly_flow.lead:main"
 
 # This line makes the demo appear in Flydeck (after `uv sync`).
 [project.entry-points."flybrain.demos"]

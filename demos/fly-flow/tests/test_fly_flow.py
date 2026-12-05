@@ -45,3 +45,16 @@ def test_connectome_kernels_are_direction_selective():
         for x, y in (("a", "b"), ("c", "d")):
             if f"{p}{x}" in m.pref and f"{p}{y}" in m.pref:
                 assert m.pref[f"{p}{x}"] @ m.pref[f"{p}{y}"] < 0
+
+
+def test_lead_turns_toward_the_owners_side_and_waits_when_they_fall_behind():
+    from types import SimpleNamespace
+
+    from fly_flow.lead import choose, owner_side
+
+    # backward camera: picture right (x > 0) is the dog's left; --flip swaps it
+    assert owner_side(60, 60, flip=False) > 0 > owner_side(60, 60, flip=True)
+    a = SimpleNamespace(wait_width=0.12, spin_turn=95.0, curve_turn=40.0)
+    assert choose(50.0, 0.3, a) == "wkL" and choose(-50.0, 0.3, a) == "wkR"
+    assert choose(0.0, 0.3, a) == "wkF"
+    assert choose(0.0, 0.05, a) == "up" and choose(None, None, a) == "up"
