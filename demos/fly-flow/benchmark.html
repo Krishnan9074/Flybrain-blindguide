@@ -1,0 +1,157 @@
+<title>Fly Looming Benchmark</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one reading column; each claim is a heading, one sentence, then its bars. */
+:root {
+  --bg: #fbfbfa; --fg: #16181a; --muted: #5d6166; --line: #e1e2e0; --track: #eeefed;
+  --fly: #c27a12; --other: #9aa0a6; --ctrl: #c9ccd0; --loss: #6b7178;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121315; --fg: #ececea; --muted: #a3a7ab; --line: #2a2c2f; --track: #1d1f22;
+  --fly: #e8a43c; --other: #7d8389; --ctrl: #4a4e53; --loss: #a3a7ab; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #121315; --fg: #ececea; --muted: #a3a7ab; --line: #2a2c2f; --track: #1d1f22;
+  --fly: #e8a43c; --other: #7d8389; --ctrl: #4a4e53; --loss: #a3a7ab; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font: 15px/1.6 var(--sans); }
+main { max-width: 760px; margin: 0 auto; padding-block: 40px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 44px; }
+h1 { font-size: 1.9rem; line-height: 1.15; margin: 0 0 10px; font-weight: 600; text-wrap: balance; letter-spacing: -0.01em; }
+h2 { font-size: 1.15rem; margin: 0 0 4px; font-weight: 600; text-wrap: balance; }
+p { margin: 0; max-width: 65ch; }
+.lede { color: var(--muted); }
+.eyebrow { font: 500 11px/1.3 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }
+.sub { color: var(--muted); font-size: 0.92rem; margin-bottom: 14px; }
+.claim { display: grid; gap: 2px; }
+.bars { display: grid; gap: 6px; margin-top: 12px; }
+.row { display: grid; grid-template-columns: minmax(0, 11.5rem) minmax(0, 1fr) 4.2rem; gap: 12px; align-items: center; }
+.row .name { font-size: 0.9rem; min-width: 0; }
+.row .name small { display: block; color: var(--muted); font-size: 0.76rem; line-height: 1.2; }
+.track { height: 14px; background: var(--track); border-radius: 0 4px 4px 0; position: relative; }
+.bar { height: 100%; border-radius: 0 4px 4px 0; background: var(--other); }
+.bar.fly { background: var(--fly); }
+.bar.ctrl { background: var(--ctrl); }
+.val { font: 500 0.88rem var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+.row:hover .track { outline: 1px solid var(--line); }
+.row.fly .name { font-weight: 600; }
+.keys { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 0.82rem; color: var(--muted); }
+.keys span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; background: var(--k); }
+.verdict { font-size: 0.86rem; margin-top: 10px; color: var(--muted); }
+.verdict b { color: var(--fg); font-weight: 600; }
+.loss { border-left: 3px solid var(--loss); padding: 2px 0 2px 14px; display: grid; gap: 6px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+.tablewrap { overflow-x: auto; }
+th, td { text-align: left; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 500 11px/1.3 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+td.y { color: var(--fg); } td.n { color: var(--muted); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 18px; }
+.stat b { display: block; font: 500 1.7rem/1.1 var(--mono); font-variant-numeric: tabular-nums; }
+.stat span { color: var(--muted); font-size: 0.86rem; }
+.method { color: var(--muted); font-size: 0.84rem; display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 18px; }
+code { font: 0.85em var(--mono); }
+@media (max-width: 520px) { .row { grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr) 3.6rem; gap: 8px; } h1 { font-size: 1.5rem; } }
+</style>
+
+<main>
+  <header>
+    <div class="eyebrow">Flybrain Blind Guide · Fly Brain &amp; Tiny Machines, Berkeley, Dec 5 2026</div>
+    <h1>The fly's collision circuit warns twice as early as a motion trigger</h1>
+    <p class="lede">A Bittle robot dog walks ahead of a blind owner and says “Stop. Coming from the left, 1 second.” It sees with the fruit fly's looming pathway (T4/T5 direction cells → LPLC2 → giant fibre), with every T4/T5 input position read from the FlyWire connectome. Nothing is trained on the task.</p>
+  </header>
+
+  <section class="claim" aria-labelledby="h-setup">
+    <div class="eyebrow">The test</div>
+    <h2 id="h-setup">128 objects coming at a walking robot, same false-stop budget for every brain</h2>
+    <p class="sub">8 synthetic walks of 3 minutes, held out from tuning. The robot's camera bobs and sways like a Bittle's gait; half the objects approach, half cross past. Each brain's stop threshold allows at most 1 false stop per minute.</p>
+    <div class="keys" aria-hidden="true">
+      <span style="--k: var(--fly)">Fly circuit, FlyWire wiring</span>
+      <span style="--k: var(--other)">Standard baselines</span>
+      <span style="--k: var(--ctrl)">Same circuit, scrambled wiring</span>
+    </div>
+  </section>
+
+  <section class="claim" aria-labelledby="h-warn">
+    <div class="eyebrow">Earlier warning</div>
+    <h2 id="h-warn">It stops 0.36 s before contact, twice the frame-difference trigger</h2>
+    <p class="sub">Median time left before contact when the robot stopped. Longer is better: it is the time a walker has to react.</p>
+    <div class="bars">
+      <div class="row fly" title="Fly circuit: 0.36 s"><div class="name">Fly circuit</div><div class="track"><div class="bar fly" style="width:100%"></div></div><div class="val">0.36 s</div></div>
+      <div class="row" title="Frame difference: 0.17 s"><div class="name">Frame difference<small>standard motion trigger</small></div><div class="track"><div class="bar" style="width:47%"></div></div><div class="val">0.17 s</div></div>
+      <div class="row" title="Farneback optical flow: 0.36 s"><div class="name">Optical flow<small>OpenCV Farneback</small></div><div class="track"><div class="bar" style="width:100%"></div></div><div class="val">0.36 s</div></div>
+    </div>
+  </section>
+
+  <section class="claim" aria-labelledby="h-side">
+    <div class="eyebrow">Which side</div>
+    <h2 id="h-side">It says left or right about twice as accurately</h2>
+    <p class="sub">Error in where the object was when the robot stopped, on a scale from −1 (left edge) to +1 (right edge). Shorter is better.</p>
+    <div class="bars">
+      <div class="row fly" title="Fly circuit: 0.34"><div class="name">Fly circuit</div><div class="track"><div class="bar fly" style="width:52%"></div></div><div class="val">0.34</div></div>
+      <div class="row" title="Frame difference: 0.66"><div class="name">Frame difference</div><div class="track"><div class="bar" style="width:100%"></div></div><div class="val">0.66</div></div>
+      <div class="row" title="Optical flow: 0.16"><div class="name">Optical flow</div><div class="track"><div class="bar" style="width:24%"></div></div><div class="val">0.16</div></div>
+    </div>
+  </section>
+
+  <section class="claim" aria-labelledby="h-brain">
+    <div class="eyebrow">The brain matters</div>
+    <h2 id="h-brain">Scramble the wiring and it fails</h2>
+    <p class="sub">The same code, timing and calibration, run on the FlyWire wiring and on two scrambled copies: rewired keeps every neuron's connection count but shuffles who connects to whom; random keeps only size and density. Approaching objects stopped for, out of 128.</p>
+    <div class="bars">
+      <div class="row fly" title="FlyWire wiring: 83 of 128"><div class="name">FlyWire wiring</div><div class="track"><div class="bar fly" style="width:64.8%"></div></div><div class="val">83</div></div>
+      <div class="row" title="Random wiring: 45 of 128"><div class="name">Random wiring</div><div class="track"><div class="bar ctrl" style="width:35.2%"></div></div><div class="val">45</div></div>
+      <div class="row" title="Rewired: 36 of 128"><div class="name">Rewired</div><div class="track"><div class="bar ctrl" style="width:28.1%"></div></div><div class="val">36</div></div>
+    </div>
+    <p class="verdict">Ranking quality (AUC): <b>0.88</b> FlyWire vs 0.66 rewired and 0.76 random. The real wiring places Mi4/Mi9 and Tm9 on opposite sides for opposite direction cells; that is what makes expansion readable.</p>
+  </section>
+
+  <section class="claim" aria-labelledby="h-cost">
+    <div class="eyebrow">Cost</div>
+    <h2 id="h-cost">Small enough for a $15 camera board</h2>
+    <p class="sub">The circuit is about half a million arithmetic operations per 32 × 32 frame. It runs in C on a XIAO ESP32-S3, with a test that it matches the laptop version frame by frame. RAFT, the deep optical-flow network we used as ground truth, is the reference for what “accurate” costs.</p>
+    <div class="stats">
+      <div class="stat"><b>0.4 ms</b><span>fly circuit per frame, laptop (numpy)</span></div>
+      <div class="stat"><b>86 ms</b><span>RAFT per frame, same laptop</span></div>
+      <div class="stat"><b>210×</b><span>cheaper than RAFT</span></div>
+    </div>
+  </section>
+
+  <section class="claim loss" aria-labelledby="h-loss">
+    <div class="eyebrow">Where it loses</div>
+    <h2 id="h-loss">Dense optical flow is still more accurate</h2>
+    <p>OpenCV's Farneback flow stopped for all 128 approaching objects and placed the side better (0.16). Frame differencing stopped for more objects than the fly circuit (94 vs 83), just later and with the side wrong more often. The fly circuit's case is earlier warnings than the cheap trigger, at a cost that fits on the robot's own chip.</p>
+  </section>
+
+  <section class="claim" aria-labelledby="h-us">
+    <div class="eyebrow">Versus an ultrasonic sensor</div>
+    <h2 id="h-us">Different jobs: a bumper and a lookout</h2>
+    <p class="sub">From the physics of each sensor; not measured head-to-head yet.</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Situation</th><th>Ultrasonic</th><th>Fly looming circuit</th></tr></thead>
+      <tbody>
+        <tr><td>Wall or pole within 2 m</td><td class="y">Exact distance</td><td class="y">Detects it, less precisely</td></tr>
+        <tr><td>Bike or car 15 m away, closing fast</td><td class="n">Out of range (about 4 m)</td><td class="y">Time to contact from how fast it grows, at any range</td></tr>
+        <tr><td>Someone walking past 1 m in front</td><td class="n">Reads “close”: false stop</td><td class="y">Sideways motion: no stop</td></tr>
+        <tr><td>Which side it's coming from</td><td class="n">One beam, no direction</td><td class="y">Left, ahead or right, spoken in that ear</td></tr>
+        <tr><td>Darkness, blank wall</td><td class="y">Works</td><td class="n">Needs light and texture</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="claim" aria-labelledby="h-robot">
+    <div class="eyebrow">On the robot</div>
+    <h2 id="h-robot">Running on a real Bittle over Bluetooth</h2>
+    <div class="stats">
+      <div class="stat"><b>12</b><span>spoken alerts in 90 s, robot standing, webcam as the owner's camera</span></div>
+      <div class="stat"><b>12</b><span>stop-and-back-off events in a 60 s walking run</span></div>
+      <div class="stat"><b>0.82</b><span>AUC on a real 75 s walking clip labelled by RAFT, vs 0.61 rewired (measured before the final readout fix)</span></div>
+    </div>
+  </section>
+
+  <footer class="method">
+    <p>Method. Kernels from FlyWire FAFB v783 and eye-column assignments (Matsliah et al. 2024). Temporal filters and eye-column size are assumptions from physiology, then tuned on separate walks (seeds 200–201); the wiring was never tuned. Scores are on held-out walks (seeds 100–107). Baselines are shown at their better grid size. Code: <code>demos/fly-flow</code>, <code>uv run fly-flow-bench</code>.</p>
+  </footer>
+</main>
