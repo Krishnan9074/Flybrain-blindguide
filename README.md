@@ -45,22 +45,24 @@ Nothing is trained. RAFT optical flow is used only as the *ruler* that labels re
 
 | Brain | Stopped in time | Warning before contact | AUC | Side error (−1..+1) | ms/frame |
 |---|---|---|---|---|---|
-| **Fly, FlyWire wiring** | 79/128 | **0.33 s** | 0.84 | **0.38** | 0.6 |
-| Fly, rewired | 29/128 | 0.29 s | 0.56 | 0.37 | 0.6 |
-| Fly, random | 39/128 | 0.21 s | 0.70 | 0.57 | 1.0 |
+| **Fly, FlyWire wiring** | 83/128 | **0.36 s** | 0.88 | **0.34** | 0.4 |
+| Fly, rewired | 36/128 | 0.30 s | 0.66 | 0.46 | 0.4 |
+| Fly, random | 45/128 | 0.23 s | 0.76 | 0.48 | 0.6 |
 | Frame difference | 94/128 | 0.17 s | 0.89 | 0.66 | 0.01 |
 | Farneback optical flow | 128/128 | 0.36 s | 1.00 | 0.16 | 0.13 |
 
 **Honest reading:** the wiring clearly matters. Against frame differencing the fly warns
-**twice as early** and knows the side much better, but misses more (79 vs 94 caught).
+**twice as early** and knows the side much better, but misses more (83 vs 94 caught); overall ranking is now level (AUC 0.88 vs 0.89).
 The motion readout (8 direction cells -> left/right, up/down) is fitted on drifting gratings for
-every wiring alike; it rescues some signal from shuffled wiring too, so the gap is 0.84 vs
-0.56 / 0.70 AUC rather than all-or-nothing. Dense optical flow beats
+every wiring alike; it rescues some signal from shuffled wiring too, so the gap is 0.88 vs
+0.66 / 0.76 AUC rather than all-or-nothing. Dense optical flow beats
 both; the fly circuit's case is that it's tiny (≈0.5 M ops/frame, no OpenCV) and could move onto
 the robot's chip like the kit's `fly-escape` module. Don't pitch "better than optical flow".
 
 Model settings were chosen on tuning walks (seeds 200–201) and scored on separate walks
-(seeds 100–107).
+(seeds 100–107). The ASSUMED timing constants and eye-column size were then searched on the
+tuning walks only (`python -m fly_flow.tune`, 163 settings): tuning-walk AUC 0.87 → 0.97,
+held-out 0.84 → 0.88 (part of the tuning gain was overfitting). The wiring was never tuned.
 
 ### Real footage (laptop webcam at 11 fps, labelled by RAFT)
 
@@ -138,7 +140,7 @@ right); leave it off when the camera points forward, as it does for a walker or 
 
 Useful flags: `--brain fly-rewired` / `frame-diff/4` / `farneback-divergence/4` to film the
 same scene with another brain, `--no-voice`, `--rotate` (mouth camera sits turned; default 90),
-`--ttc-n` (time-to-contact exponent; default 11.4, the value `fly-flow-bench` fitted).
+`--ttc-n` (time-to-contact exponent; default 15.2, the value `fly-flow-bench` fitted).
 
 ### Recording protocol (for the real-footage numbers)
 

@@ -27,10 +27,10 @@ import numpy as np
 
 # input type -> (channel, lowpass alpha per frame; 1 = no delay). ASSUMED, see docstring.
 TEMPORAL = {
-    "Mi1": ("on", 1.0), "Tm3": ("on", 1.0), "Mi4": ("on", 0.35), "Mi9": ("-on", 0.35),
-    "Tm1": ("off", 1.0), "Tm2": ("off", 1.0), "Tm4": ("off", 1.0), "Tm9": ("off", 0.35),
+    "Mi1": ("on", 1.0), "Tm3": ("on", 1.0), "Mi4": ("on", 0.5), "Mi9": ("-on", 0.5),
+    "Tm1": ("off", 1.0), "Tm2": ("off", 1.0), "Tm4": ("off", 1.0), "Tm9": ("off", 0.5),
 }
-HP_ALPHA = 0.3  # photoreceptor adaptation (lowpass subtracted from the input)
+HP_ALPHA = 0.2  # photoreceptor adaptation (lowpass subtracted from the input)
 BORDER = 3  # pixels ignored at the edge (shifts wrap around)
 GAIN = 20.0  # ASSUMED strength of the multiplicative arms
 COMBINE = "correlate"  # or "facilitate": exc x (1 + GAIN fac) / (1 + GAIN shunt)
@@ -61,7 +61,7 @@ class FlyMotion:
     shape: tuple[int, int] = (48, 48)
     y_scale: float = 1.0  # eye-column y units per pixel row (hex lattice; calibration absorbs it)
     # ASSUMED optics: a fly column spans ~5 deg; the mouth camera's 60 deg over 32 px is ~1.9 deg/px
-    px_per_column: float = 5.0 / (60.0 / 32)
+    px_per_column: float = 2.0  # TUNED (fly_flow.tune, seeds 200-201); optics alone gave ~2.7
     lplc2_grid: int = 2  # LPLC2 receptive fields are ~60 deg: 2 x 2 units over a 60 deg camera
     lpi: bool = False  # wide-field inhibition onto LPLC2
     weber: bool = False  # photoreceptor contrast adaptation

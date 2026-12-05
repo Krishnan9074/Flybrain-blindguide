@@ -36,3 +36,4 @@ dist/
 bench_results.json
 recordings/
 *.npz
+tune_results.json

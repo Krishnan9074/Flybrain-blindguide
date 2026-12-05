@@ -35,7 +35,8 @@ BRAINS = tuple(models())
 DEFAULT_BRAIN = "fly-connectome"
 # Lowest stop threshold per brain family, so a still camera during calibration (output ~0) cannot
 # set a threshold any flicker crosses. ~75th percentile of each brain on a real 75 s walking clip.
-FLOOR = {"fly": 1.2e-4, "frame-diff": 0.13, "farneback-divergence": 0.16}
+MOCK_FLOOR = {"fly": 2.0e-5}  # the synthetic walk's own scale (~95th percentile of its calm stretches)
+FLOOR = {"fly": 3.0e-4, "frame-diff": 0.13, "farneback-divergence": 0.16}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -61,7 +62,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--threshold", type=float, default=None, help="fixed stop threshold (skips calibration)")
     ap.add_argument("--no-voice", action="store_true",
                     help="do not speak the alerts (they play in the ear the danger is on; AirPods work)")
-    ap.add_argument("--ttc-n", type=float, default=11.4,
+    ap.add_argument("--ttc-n", type=float, default=15.2,
                     help="exponent for the time-to-contact forecast (fly-flow-bench prints a fitted n)")
     ap.add_argument("--walk", action="store_true", help="walk forward between stops")
     ap.add_argument("--i-have-space", action="store_true", help="allow --walk on a real robot")
@@ -270,7 +271,8 @@ def main(argv: list[str] | None = None) -> int:
             elif thr is None:
                 calm.append(loom)
                 if now >= a.calibrate and n > 10:
-                    floor = 0.0 if a.mock else FLOOR["fly" if a.brain.startswith("fly-") else a.brain.split("/")[0]]
+                    fam = "fly" if a.brain.startswith("fly-") else a.brain.split("/")[0]
+                    floor = MOCK_FLOOR.get(fam, 0.0) if a.mock else FLOOR[fam]
                     # skip the first frames (filters settle); never below the brain's floor
                     # median of the per-second peaks: one movement during calibration can't inflate it
                     c = np.asarray(calm[5:])
