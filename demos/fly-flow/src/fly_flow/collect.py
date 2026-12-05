@@ -218,6 +218,10 @@ def main(argv: list[str] | None = None) -> int:
         bot = Bittle(transport)
         try:
             bot.connect(boot_timeout=0.5 if a.mock else 12.0)
+            if not a.mock:
+                from .onboard import voice_off
+
+                voice_off(bot)
         except (TransportError, BittleError) as e:
             cam.stop()
             return fail(4, f"cannot connect to the robot: {e}")

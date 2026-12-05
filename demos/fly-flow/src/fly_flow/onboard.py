@@ -264,6 +264,17 @@ async def run_ble(a, listener, stop: threading.Event) -> int:
     return 0
 
 
+def voice_off(bot) -> None:
+    """The Bittle X listens for spoken commands and is on by default: in a room full of talk
+    (and with our own spoken alerts) it runs skills nobody sent, flips included. The setting is
+    kept by the dog; `XA~` switches it back on."""
+    try:
+        bot.send(b"Xa~", echo="X", timeout=3.0)
+        print("dog: voice commands switched off", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print(f"dog: could not switch voice commands off: {e}", file=sys.stderr)
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="fly-onboard", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--usb", nargs="?", const="", default=None, metavar="PORT", help="the board on its USB cable instead of Bluetooth")
@@ -300,6 +311,7 @@ def main(argv=None) -> int:
         bot = Bittle(open_transport(ble=a.dog or "Bittle"))
         try:
             bot.connect(boot_timeout=12.0)
+            voice_off(bot)
             bot.skill("up", timeout=5.0)
             if a.walk:
                 bot.skill("wkF", wait=False)
