@@ -77,7 +77,8 @@ const KEYS = {w: "forward", a: "left", d: "right", s: "back", q: "spin_left", e:
 const WIRING = /*WIRING*/null;
 const cv = $("net"), g = cv.getContext("2d");
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-const ARM = {drive: "#1f9d8f", facilitate: "#d99a1c", shunt: "#c0392b"};
+const ARM = {drive: "#2ee6c8", facilitate: "#ffb81f", shunt: "#ff5a4d"};
+const COL = {ch: "#f2f5f7", cell: "#2ee6c8", sub: "#5aa8ff", unit: "#ffb81f", out: "#ff4d3d"};  // one colour per layer
 const peak = {ch: 1e-9, taps: 1e-9, sub: 1e-9, units: 1e-9};
 const lvl = (v, k) => Math.sqrt(Math.min(1, Math.max(0, v) / peak[k]));
 let stopFlash = 0, lastStops = 0;
@@ -96,18 +97,21 @@ function layout() {
     out: {x: 1070, y: 390}};
 }
 const L = layout();
-function node(p, r, level, label, sub, hot) {
+function node(p, r, level, label, sub, color) {
   g.beginPath(); g.arc(p.x, p.y, r, 0, 7);
   g.fillStyle = css("--surface-low") || "#eee"; g.fill();
-  g.globalAlpha = level; g.fillStyle = hot || css("--primary") || "#1f9d8f"; g.fill(); g.globalAlpha = 1;
-  g.lineWidth = 2; g.strokeStyle = css("--outline-variant") || "#bbb"; g.stroke();
+  g.shadowColor = color; g.shadowBlur = 34 * level;
+  g.globalAlpha = 0.22 + 0.78 * level; g.fillStyle = color; g.fill(); g.globalAlpha = 1;
+  g.shadowBlur = 0;
+  g.lineWidth = 3.5; g.strokeStyle = color; g.stroke();
   g.fillStyle = css("--ink") || "#222"; g.font = "600 22px system-ui, sans-serif"; g.textAlign = "center";
   g.fillText(label, p.x, p.y - r - 10);
   if (sub) { g.font = "17px system-ui, sans-serif"; g.fillStyle = css("--ink-muted") || "#777"; g.fillText(sub, p.x, p.y + r + 22); }
 }
 function edge(a, b, level, color, w) {
   g.beginPath(); g.moveTo(a.x, a.y); g.bezierCurveTo((a.x + b.x) / 2, a.y, (a.x + b.x) / 2, b.y, b.x, b.y);
-  g.strokeStyle = color; g.globalAlpha = 0.08 + 0.92 * level; g.lineWidth = w; g.stroke(); g.globalAlpha = 1;
+  g.strokeStyle = color; g.globalAlpha = 0.38 + 0.62 * level; g.lineWidth = w * (1 + 0.8 * level);
+  g.shadowColor = color; g.shadowBlur = 14 * level; g.stroke(); g.shadowBlur = 0; g.globalAlpha = 1;
 }
 function drawNet(f) {
   const n = f.net;
@@ -123,24 +127,24 @@ function drawNet(f) {
     cellLvl[ci] = Math.max(cellLvl[ci], v);
     edge(L.cellPos[ci], L.sub[si], v, ARM[inp.arm], 1.5 + 9 * Math.abs(inp.w));
   }));
-  L.cellPos.forEach((p, i) => edge(L.ch[CHAN[p.name] === "ON" ? 0 : 1], p, cellLvl[i], css("--ink-muted") || "#888", 3));
-  L.sub.forEach((s, si) => L.units.forEach((u, ui) => edge(s, u, lvl(z.sub[si], "sub") * lvl(z.units[ui], "units"), css("--primary") || "#1f9d8f", 2.5)));
+  L.cellPos.forEach((p, i) => edge(L.ch[CHAN[p.name] === "ON" ? 0 : 1], p, cellLvl[i], COL.ch, 3));
+  L.sub.forEach((s, si) => L.units.forEach((u, ui) => edge(s, u, lvl(z.sub[si], "sub") * lvl(z.units[ui], "units"), COL.sub, 2.5)));
   const best = Math.max(...z.units), over = f.thr ? Math.min(1, f.loom / f.thr) : 0;
-  L.units.forEach((u, ui) => edge(u, L.out, lvl(z.units[ui], "units") * over, "#c0392b", 4));
-  L.ch.forEach((p, i) => node(p, 30, lvl(z.ch[i], "ch"), p.name, p.sub));
-  L.cellPos.forEach((p, i) => node(p, 24, cellLvl[i], p.name));
+  L.units.forEach((u, ui) => edge(u, L.out, lvl(z.units[ui], "units") * over, COL.out, 4));
+  L.ch.forEach((p, i) => node(p, 30, lvl(z.ch[i], "ch"), p.name, p.sub, COL.ch));
+  L.cellPos.forEach((p, i) => node(p, 24, cellLvl[i], p.name, "", COL.cell));
   L.sub.forEach((p, i) => {
-    node(p, 26, lvl(z.sub[i], "sub"), p.name);
+    node(p, 26, lvl(z.sub[i], "sub"), p.name, "", COL.sub);
     const m = Math.hypot(p.dir[0], p.dir[1]) || 1, ux = p.dir[0] / m, uy = p.dir[1] / m;  // the direction it reads out
     g.beginPath(); g.moveTo(p.x - ux * 14, p.y - uy * 14); g.lineTo(p.x + ux * 14, p.y + uy * 14);
     g.lineTo(p.x + ux * 6 - uy * 6, p.y + uy * 6 + ux * 6); g.moveTo(p.x + ux * 14, p.y + uy * 14); g.lineTo(p.x + ux * 6 + uy * 6, p.y + uy * 6 - ux * 6);
-    g.strokeStyle = css("--ink") || "#222"; g.lineWidth = 3; g.stroke();
+    g.strokeStyle = "#ffffff"; g.lineWidth = 3.5; g.stroke();
   });
-  L.units.forEach((p, i) => node(p, 30, lvl(z.units[i], "units"), p.name, p.sub, z.units[i] === best && best > 0 ? "#d99a1c" : null));
+  L.units.forEach((p, i) => node(p, 30, lvl(z.units[i], "units"), p.name, p.sub, COL.unit));
   if (f.stops !== lastStops) { lastStops = f.stops; stopFlash = Date.now(); }
   const flash = Math.max(0, 1 - (Date.now() - stopFlash) / 1500);
-  node(L.out, 48, Math.max(flash, over * 0.5), flash > 0 ? "STOP" : "watching", f.thr ? Math.round(100 * f.loom / f.thr) + "% of threshold" : "calibrating", "#c0392b");
-  $("netnote").textContent = n ? "Lines: green drives, amber helps, red holds back; thickness is the connection's weight in the fly. Brightness is each cell group's activity right now, as reported by the board."
+  node(L.out, 48, Math.max(flash, over * 0.5), flash > 0 ? "STOP" : "watching", f.thr ? Math.round(100 * f.loom / f.thr) + "% of threshold" : "calibrating", COL.out);
+  $("netnote").textContent = n ? "Lines into T4/T5: green drives, amber helps, red holds back; thickness is the connection's weight in the fly. Brightness is each cell group's activity right now, as reported by the board."
     : "The wiring is shown, but the board is not reporting its activity (it needs flybrain firmware 0.2 or newer, flashed over USB).";
 }
 let error = "";
