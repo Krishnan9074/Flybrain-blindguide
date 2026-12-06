@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 import math
 import sys
 import threading
@@ -170,8 +169,6 @@ class Listener:
             self.show(stops=self.stops, alert=said)
             if walking:
                 threading.Thread(target=self.react, args=(m["side"],), daemon=True).start()
-        elif m["kind"] == "net":
-            self.show(net={k: m[k] for k in ("ch", "taps", "sub", "units")})
         elif m["kind"] == "frame":
             self.seen_frames += 1
             self.show(loom=m["loom"], thr=m["thr"], ms=m["ms"], fps=m["fps"],
@@ -281,7 +278,7 @@ async def run_ble(a, listener, stop: threading.Event) -> int:
             async with BleakClient(dev) as client:
                 print(f"fly-onboard: connected to {dev.name}", flush=True)
                 await client.start_notify(NUS_TX, lambda _, data, lines=lines: [on_line(x) for x in lines.feed(bytes(data))])
-                for c in (commands(a) if first else [b"?\n"]) + ([b"N1\n"] if listener.hub else []):
+                for c in commands(a) if first else [b"?\n"]:
                     await client.write_gatt_char(NUS_RX, c, response=False)
                 first = False
                 while not over() and client.is_connected:
@@ -309,20 +306,6 @@ MIN_GAIT_S = 1.2  # automatic gait changes are at least this far apart
 MAX_MOVE_S = 5.0  # a dodge or stop lengthened by repeated alerts ends by then
 SETTLE_S = 1.2  # after a move, alerts are ignored this long: the turn itself moves the picture
 DODGE_S = 2.0  # how long it curves away before walking on
-
-
-def wiring(variant: str = "connectome") -> list[dict]:
-    """The circuit as the board runs it, for the page: every T4/T5 subtype, the cells that feed it
-    (FlyWire weights, as a share of that subtype's input) and the direction it reads out."""
-    from .export_c import SHAPE, taps
-    from .motion import FlyMotion, load_kernels
-
-    m = FlyMotion(load_kernels(variant), shape=SHAPE)
-    names = list(m.kernels)
-    return [{"name": st, "readout": [round(float(x), 3) for x in m.readout[names.index(st)]],
-             "inputs": [{"cell": it, "w": round(float(w), 3), "arm": ("drive", "facilitate", "shunt")[arm],
-                         "chan": ("ON", "OFF", "ON")[chan]} for it, chan, _a, _ix, _iy, _fx, _fy, w, arm in rows]}
-            for st, rows in taps(m)]
 
 
 def voice_off(bot) -> None:
@@ -416,7 +399,6 @@ def main(argv=None) -> int:
 
         listener.hub = FrameHub()
         page = resources.files("fly_flow").joinpath("static/onboard.html").read_bytes()
-        page = page.replace(b"/*WIRING*/null", json.dumps(wiring()).encode())
         try:
             server = DashboardServer(listener.hub, listener.on_command, port=a.http_port, page=page,
                                      host="0.0.0.0" if a.lan else "127.0.0.1").start()
