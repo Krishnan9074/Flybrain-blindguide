@@ -82,6 +82,9 @@ class Listener:
         self.stops = 0
         self.last_frame = 0.0
         self.seen_frames = 0
+        self.changed = 0.0  # when the gait last changed: automatic changes keep MIN_GAIT_S apart
+        self.move, self.move_end, self.move_t0 = "", 0.0, 0.0  # the dodge or stop in progress
+        self.walk_cal = False  # threshold set again while walking, once
         self.gen = 0  # counts the driver's commands, so a dodge never overrides a newer one
         self.busy_until = 0.0  # stops before this are the dog's own back-off shaking the camera
         self.hub = None  # a FrameHub when the drive page is up
@@ -102,7 +105,7 @@ class Listener:
             self.bot.submit(P.encode_ascii(P.T_REST), echo="d")
         else:
             self.bot.skill(skill, wait=False)
-        self.gait = skill
+        self.gait, self.changed = skill, time.monotonic()
         self.show(gait=skill + (f" ({why})" if why else ""))
 
     def on_command(self, cmd: dict) -> dict:
@@ -121,6 +124,13 @@ class Listener:
             return {"ok": False, "error": "no dog connected: start with --dog"}
         self.gen += 1
         self.drive(skill)
+        if skill == "wkF" and not self.walk_cal:
+            # the threshold was set standing still: set it again with the gait's own shake in view,
+            # or every step looks like something approaching and the dog twitches
+            self.walk_cal = True
+            self.busy_until = time.monotonic() + 9.0
+            threading.Timer(1.5, lambda: self.to_board.append(b"C\n")).start()
+            print("fly-onboard: first walk: setting the threshold again while walking (8 s)", flush=True)
         return {"ok": True}
 
     def watchdog(self) -> None:
@@ -135,12 +145,15 @@ class Listener:
         if m is None:
             return
         if m["kind"] == "stop":
-            if time.monotonic() < self.busy_until or m["loom"] < self.a.min_loom:
-                why = "the dog was backing off" if time.monotonic() < self.busy_until else f"loom {m['loom']:.3g} below --min-loom"
-                print(f"fly-onboard: ignored a stop ({why})", flush=True)
+            now = time.monotonic()
+            kind = "up" if abs(m["side"]) <= 0.25 else "wkR" if m["side"] < 0 else "wkL"
+            if now < self.busy_until or m["loom"] < self.a.min_loom:
+                if self.move == kind and now < self.move_end:  # still coming: keep doing the same thing
+                    self.move_end = min(now + (STOP_S if kind == "up" else DODGE_S), self.move_t0 + MAX_MOVE_S)
+                    self.busy_until = self.move_end + SETTLE_S
                 return
             walking = self.bot is not None and self.gait in WALKING
-            self.busy_until = time.monotonic() + (max(DODGE_S, STOP_S) + 1.5 if walking else 0.0)
+            self.busy_until = now + (MAX_MOVE_S + SETTLE_S if walking else 0.0)
             self.stops += 1
             said = self.alert_text(m["side"], m["ttc"])
             print(f"fly-onboard: STOP {m['n']}: {said}  (side {m['side']:+.2f}, loom {m['loom']:.3g} > {m['thr']:.3g})", flush=True)
@@ -163,25 +176,32 @@ class Listener:
                 self.show(state=m["state"])
 
     def react(self, side: float) -> None:
-        """While walking: something on the left, curve right for a moment and walk on; on the
-        right, curve left; straight ahead, stand for 2 s, then walk on. A key pressed
-        meanwhile wins: the walk is not resumed over it."""
+        """While walking: something on the left, curve right and walk on; on the right, curve
+        left; straight ahead, stand, then walk on. One move at a time, each gait held at least
+        MIN_GAIT_S, and a repeat of the same alert lengthens the move instead of restarting it,
+        so the dog does not twitch. A key pressed meanwhile wins."""
         gen = self.gen
+        kind = "up" if abs(side) <= 0.25 else "wkR" if side < 0 else "wkL"
         try:
-            if abs(side) <= 0.25:
-                self.drive("up", "stopped: straight ahead")
-                time.sleep(STOP_S)
-                if self.gen == gen:
-                    self.drive("wkF", "walking on")
+            wait = MIN_GAIT_S - (time.monotonic() - self.changed)
+            if wait > 0 and kind != "up":  # a stop is never delayed
+                time.sleep(wait)
+            if self.gen != gen:
                 return
-            self.drive("wkR" if side < 0 else "wkL", "dodging")
-            time.sleep(DODGE_S)
+            now = time.monotonic()
+            self.move, self.move_t0 = kind, now
+            self.move_end = now + (STOP_S if kind == "up" else DODGE_S)
+            self.busy_until = self.move_end + SETTLE_S
+            self.drive(kind, "stopped: straight ahead" if kind == "up" else "dodging")
+            while time.monotonic() < self.move_end and self.gen == gen:
+                time.sleep(0.05)
             if self.gen == gen:
                 self.drive("wkF", "walking on")
         except Exception as e:  # noqa: BLE001
             print(f"fly-onboard: could not move the dog: {e}", file=sys.stderr)
         finally:
-            self.busy_until = time.monotonic() + 1.0  # let the camera settle
+            self.move = ""
+            self.busy_until = time.monotonic() + SETTLE_S  # let the camera settle
 
 
 def commands(a) -> list[bytes]:
@@ -273,8 +293,11 @@ async def run_ble(a, listener, stop: threading.Event) -> int:
 
 
 WALKING = {"wkF", "wkL", "wkR", "crF"}  # gaits in which the dog dodges by itself
-STOP_S = 2.0  # how long it stands for something straight ahead before walking on
-DODGE_S = 1.6  # how long it curves away before walking on
+STOP_S = 2.5  # how long it stands for something straight ahead before walking on
+MIN_GAIT_S = 1.2  # automatic gait changes are at least this far apart
+MAX_MOVE_S = 5.0  # a dodge or stop lengthened by repeated alerts ends by then
+SETTLE_S = 1.2  # after a move, alerts are ignored this long: the turn itself moves the picture
+DODGE_S = 2.0  # how long it curves away before walking on
 
 
 def voice_off(bot) -> None:
