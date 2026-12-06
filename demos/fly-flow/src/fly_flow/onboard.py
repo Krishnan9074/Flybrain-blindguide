@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import math
 import sys
 import threading
@@ -44,6 +45,10 @@ def parse(line: str) -> dict | None:
         if w[0] == "f" and len(w) >= 6:
             return {"kind": "frame", "loom": float(w[1]), "thr": float(w[2]) or None, "side": float(w[3]),
                     "ms": float(w[4]), "fps": float(w[5])}
+        if w[0] == "n" and len(w) >= 48:
+            v = [float(x) for x in w[1:48]]
+            return {"kind": "net", "ch": v[0:2], "taps": [v[2 + 4 * i:6 + 4 * i] for i in range(8)],
+                    "sub": v[34:42], "units": v[42:47]}
         if w[0] == "state" and len(w) >= 2:
             return {"kind": "state", "state": w[1], "thr": float(w[3]) if len(w) >= 4 and w[2] == "thr" else None}
         if w[0] in ("hello", "error"):
@@ -105,6 +110,7 @@ class Listener:
             self.bot.submit(P.encode_ascii(P.T_REST), echo="d")
         else:
             self.bot.skill(skill, wait=False)
+        print(f"fly-onboard: dog <- {skill}{' (' + why + ')' if why else ''}", flush=True)
         self.gait, self.changed = skill, time.monotonic()
         self.show(gait=skill + (f" ({why})" if why else ""))
 
@@ -147,6 +153,8 @@ class Listener:
         if m["kind"] == "stop":
             now = time.monotonic()
             kind = "up" if abs(m["side"]) <= 0.25 else "wkR" if m["side"] < 0 else "wkL"
+            if self.bot is not None and self.gait in WALKING and m["loom"] < WALK_FLOOR:
+                return  # the dog's own steps: at the standing threshold they look like approaches
             if now < self.busy_until or m["loom"] < self.a.min_loom:
                 if self.move == kind and now < self.move_end:  # still coming: keep doing the same thing
                     self.move_end = min(now + (STOP_S if kind == "up" else DODGE_S), self.move_t0 + MAX_MOVE_S)
@@ -162,6 +170,8 @@ class Listener:
             self.show(stops=self.stops, alert=said)
             if walking:
                 threading.Thread(target=self.react, args=(m["side"],), daemon=True).start()
+        elif m["kind"] == "net":
+            self.show(net={k: m[k] for k in ("ch", "taps", "sub", "units")})
         elif m["kind"] == "frame":
             self.seen_frames += 1
             self.show(loom=m["loom"], thr=m["thr"], ms=m["ms"], fps=m["fps"],
@@ -271,7 +281,7 @@ async def run_ble(a, listener, stop: threading.Event) -> int:
             async with BleakClient(dev) as client:
                 print(f"fly-onboard: connected to {dev.name}", flush=True)
                 await client.start_notify(NUS_TX, lambda _, data, lines=lines: [on_line(x) for x in lines.feed(bytes(data))])
-                for c in commands(a) if first else [b"?\n"]:
+                for c in (commands(a) if first else [b"?\n"]) + ([b"N1\n"] if listener.hub else []):
                     await client.write_gatt_char(NUS_RX, c, response=False)
                 first = False
                 while not over() and client.is_connected:
@@ -293,11 +303,26 @@ async def run_ble(a, listener, stop: threading.Event) -> int:
 
 
 WALKING = {"wkF", "wkL", "wkR", "crF"}  # gaits in which the dog dodges by itself
+WALK_FLOOR = 1.5e-3  # while the dog walks, weaker alerts are its own gait shaking the camera
 STOP_S = 2.5  # how long it stands for something straight ahead before walking on
 MIN_GAIT_S = 1.2  # automatic gait changes are at least this far apart
 MAX_MOVE_S = 5.0  # a dodge or stop lengthened by repeated alerts ends by then
 SETTLE_S = 1.2  # after a move, alerts are ignored this long: the turn itself moves the picture
 DODGE_S = 2.0  # how long it curves away before walking on
+
+
+def wiring(variant: str = "connectome") -> list[dict]:
+    """The circuit as the board runs it, for the page: every T4/T5 subtype, the cells that feed it
+    (FlyWire weights, as a share of that subtype's input) and the direction it reads out."""
+    from .export_c import SHAPE, taps
+    from .motion import FlyMotion, load_kernels
+
+    m = FlyMotion(load_kernels(variant), shape=SHAPE)
+    names = list(m.kernels)
+    return [{"name": st, "readout": [round(float(x), 3) for x in m.readout[names.index(st)]],
+             "inputs": [{"cell": it, "w": round(float(w), 3), "arm": ("drive", "facilitate", "shunt")[arm],
+                         "chan": ("ON", "OFF", "ON")[chan]} for it, chan, _a, _ix, _iy, _fx, _fy, w, arm in rows]}
+            for st, rows in taps(m)]
 
 
 def voice_off(bot) -> None:
@@ -329,6 +354,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--http-port", type=int, default=8817, help="the page that shows the signal and drives the dog")
     ap.add_argument("--open", action="store_true", help="open that page in the browser")
     ap.add_argument("--no-page", action="store_true")
+    ap.add_argument("--lan", action="store_true",
+                    help="serve the drive page to the local network too (a phone on the same WiFi); anyone "
+                    "on that network can then drive the dog")
     return ap
 
 
@@ -337,27 +365,49 @@ def main(argv=None) -> int:
     if a.walk and not a.i_have_space:
         print("fly-onboard: --walk moves the legs: clear a metre around the robot and add --i-have-space", file=sys.stderr)
         return 2
-    bot = None
-    if a.dog is not None:
+    stop = threading.Event()
+    code, server = 0, None
+    listener = Listener(a, None)
+
+    def find_dog() -> None:
+        """Runs beside the page: the dog may be switched on after the program."""
         from flybrain_edge.bittle import Bittle, TransportError, open_transport
         from flybrain_edge.bittle.robot import BittleError
 
         # by name always: the board advertises the same serial service as the dog, and the kit's
         # nameless search takes whichever of the two it hears louder
-        bot = Bittle(open_transport(ble=a.dog or "Bittle"))
-        try:
-            bot.connect(boot_timeout=12.0)
-            voice_off(bot)
-            bot.skill("up", timeout=5.0)
-            if a.walk:
-                bot.skill("wkF", wait=False)
-        except (TransportError, BittleError) as e:
-            print(f"fly-onboard: cannot connect to the dog: {e}", file=sys.stderr)
-            return 4
-        print("fly-onboard: dog connected", flush=True)
-    listener = Listener(a, bot)
-    stop = threading.Event()
-    code, server = 0, None
+        name = a.dog or "Bittle"
+
+        def dog_says(data: bytes, _t: float) -> None:
+            """What the dog does that nobody here sent (voice, touch, fall recovery) shows up here."""
+            for ln in data.decode("ascii", "replace").replace("\r", "").split("\n"):
+                ln = ln.strip()
+                if ln and ln not in ("k", "g", "d", "X") and not ln[0].isdigit() and ln[0] not in "-.=@":
+                    print(f"fly-onboard: dog says {ln[:80]!r}", flush=True)
+
+        while not stop.is_set():
+            bot = Bittle(open_transport(ble=name))
+            try:
+                bot.connect(boot_timeout=12.0)
+                voice_off(bot)
+                bot.skill("up", timeout=5.0)
+                bot.add_rx_listener(dog_says)
+                listener.bot = bot
+                listener.gait = "up"
+                listener.show(gait="up", dog="connected")
+                print("fly-onboard: dog connected", flush=True)
+                if a.walk:
+                    listener.drive("wkF")
+                return
+            except (TransportError, BittleError) as e:
+                try:
+                    bot.close()
+                except Exception:  # noqa: BLE001, S110
+                    pass
+                listener.show(dog=f"waiting for {name}: switch it on")
+                print(f"fly-onboard: waiting for the dog {name}: switch it on ({str(e)[:60]})", flush=True)
+                stop.wait(3.0)
+
     if not a.no_page:
         import webbrowser
         from importlib import resources
@@ -366,21 +416,26 @@ def main(argv=None) -> int:
 
         listener.hub = FrameHub()
         page = resources.files("fly_flow").joinpath("static/onboard.html").read_bytes()
+        page = page.replace(b"/*WIRING*/null", json.dumps(wiring()).encode())
         try:
-            server = DashboardServer(listener.hub, listener.on_command, port=a.http_port, page=page).start()
+            server = DashboardServer(listener.hub, listener.on_command, port=a.http_port, page=page,
+                                     host="0.0.0.0" if a.lan else "127.0.0.1").start()
             print(f"fly-onboard: drive and watch at {server.url}", flush=True)
             if a.open:
                 webbrowser.open(server.url)
         except OSError as e:
             print(f"fly-onboard: no drive page (port {a.http_port}: {e})", file=sys.stderr)
             listener.hub = None
+    if a.dog is not None:
+        threading.Thread(target=find_dog, daemon=True).start()
     try:
         code = run_usb(a, listener, stop) if a.usb is not None else asyncio.run(run_ble(a, listener, stop))
     except KeyboardInterrupt:
         pass
     finally:
-        if bot:
-            bot.close()
+        stop.set()
+        if listener.bot:
+            listener.bot.close()
         if server:
             server.stop()
     print(f"fly-onboard: done, {listener.stops} stops, {listener.seen_frames} heartbeats")

@@ -8,7 +8,7 @@
 <style>
 * { box-sizing: border-box; }
 body { margin: 0; font: 15px/1.6 var(--font-body); }
-main { max-width: 620px; margin: 0 auto; padding: 24px 16px 40px; }
+main { max-width: 760px; margin: 0 auto; padding: 24px 16px 40px; }
 h1 { font-family: var(--font-headline); font-weight: 600; font-size: 1.6rem; margin: 0 0 2px; }
 .muted { color: var(--ink-muted); }
 .card { background: var(--surface); border: 1px solid var(--outline-variant); border-radius: var(--r-md); padding: 18px; margin-top: 16px; }
@@ -42,7 +42,13 @@ dd { margin: 0; font: 500 14px/1.4 var(--font-label); font-variant-numeric: tabu
       <dt>Stops</dt><dd id="stops">0</dd>
       <dt>Board</dt><dd id="board">-</dd>
       <dt>Gait</dt><dd id="gait">-</dd>
+      <dt>Dog</dt><dd id="dog">-</dd>
     </dl>
+  </div>
+  <div class="card">
+    <div class="label">The fly circuit, live (FlyWire wiring, running on the camera board)</div>
+    <canvas id="net" width="1160" height="760" style="width:100%;height:auto;display:block"></canvas>
+    <div class="muted" id="netnote" style="font-size:12px;margin-top:8px">Waiting for the board's activity...</div>
   </div>
   <div class="card">
     <div class="label">Drive</div>
@@ -66,6 +72,77 @@ const $ = (id) => document.getElementById(id);
 const SKILL = {forward: "wkF", left: "wkL", right: "wkR", back: "bkF", spin_left: "vtL", spin_right: "vtR", crawl: "crF", stand: "up", rest: "rest"};
 const KEYS = {w: "forward", a: "left", d: "right", s: "back", q: "spin_left", e: "spin_right", c: "crawl", " ": "stand", z: "rest",
   arrowup: "forward", arrowleft: "left", arrowright: "right", arrowdown: "back"};
+
+// ---- the circuit, drawn from the wiring the board runs and lit by what it reports
+const WIRING = /*WIRING*/null;
+const cv = $("net"), g = cv.getContext("2d");
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const ARM = {drive: "#1f9d8f", facilitate: "#d99a1c", shunt: "#c0392b"};
+const peak = {ch: 1e-9, taps: 1e-9, sub: 1e-9, units: 1e-9};
+const lvl = (v, k) => Math.sqrt(Math.min(1, Math.max(0, v) / peak[k]));
+let stopFlash = 0, lastStops = 0;
+const CHAN = {};  // which half of the eye's signal each input cell carries
+(WIRING || []).forEach((s) => s.inputs.forEach((i) => { CHAN[i.cell] = i.chan; }));
+function layout() {
+  const cells = [];
+  (WIRING || []).forEach((s) => s.inputs.forEach((i) => { if (!cells.includes(i.cell)) cells.push(i.cell); }));
+  cells.sort((a, b) => (CHAN[a] === "ON" ? 0 : 1) - (CHAN[b] === "ON" ? 0 : 1) || a.localeCompare(b));
+  const col = (n, i) => 70 + (i + 0.5) * (640 / n);
+  return {cells,
+    ch: [{x: 90, y: col(2, 0), name: "ON", sub: "brightening"}, {x: 90, y: col(2, 1), name: "OFF", sub: "darkening"}],
+    cellPos: cells.map((c, i) => ({x: 330, y: col(cells.length, i), name: c})),
+    sub: (WIRING || []).map((s, i) => ({x: 600, y: col(8, i), name: s.name, dir: s.readout})),
+    units: ["upper left", "upper right", "lower left", "lower right", "centre"].map((n, i) => ({x: 860, y: col(5, i), name: "LPLC2", sub: n})),
+    out: {x: 1070, y: 390}};
+}
+const L = layout();
+function node(p, r, level, label, sub, hot) {
+  g.beginPath(); g.arc(p.x, p.y, r, 0, 7);
+  g.fillStyle = css("--surface-low") || "#eee"; g.fill();
+  g.globalAlpha = level; g.fillStyle = hot || css("--primary") || "#1f9d8f"; g.fill(); g.globalAlpha = 1;
+  g.lineWidth = 2; g.strokeStyle = css("--outline-variant") || "#bbb"; g.stroke();
+  g.fillStyle = css("--ink") || "#222"; g.font = "600 22px system-ui, sans-serif"; g.textAlign = "center";
+  g.fillText(label, p.x, p.y - r - 10);
+  if (sub) { g.font = "17px system-ui, sans-serif"; g.fillStyle = css("--ink-muted") || "#777"; g.fillText(sub, p.x, p.y + r + 22); }
+}
+function edge(a, b, level, color, w) {
+  g.beginPath(); g.moveTo(a.x, a.y); g.bezierCurveTo((a.x + b.x) / 2, a.y, (a.x + b.x) / 2, b.y, b.x, b.y);
+  g.strokeStyle = color; g.globalAlpha = 0.08 + 0.92 * level; g.lineWidth = w; g.stroke(); g.globalAlpha = 1;
+}
+function drawNet(f) {
+  const n = f.net;
+  g.clearRect(0, 0, cv.width, cv.height);
+  if (!WIRING) return;
+  if (n) for (const k in peak) peak[k] = Math.max(peak[k] * 0.995, ...n[k].flat(), 1e-9);
+  const z = n || {ch: [0, 0], taps: WIRING.map(() => [0, 0, 0, 0]), sub: WIRING.map(() => 0), units: [0, 0, 0, 0, 0]};
+  g.fillStyle = css("--ink-muted") || "#777"; g.font = "600 17px system-ui, sans-serif"; g.textAlign = "center";
+  [["CAMERA", 90], ["INPUT CELLS", 330], ["T4 / T5 MOTION", 600], ["LPLC2 LOOMING", 860], ["DECISION", 1070]].forEach(([s, x]) => g.fillText(s, x, 34));
+  const cellLvl = L.cells.map(() => 0);
+  WIRING.forEach((s, si) => s.inputs.forEach((inp, k) => {
+    const ci = L.cells.indexOf(inp.cell), v = lvl(z.taps[si][k], "taps");
+    cellLvl[ci] = Math.max(cellLvl[ci], v);
+    edge(L.cellPos[ci], L.sub[si], v, ARM[inp.arm], 1.5 + 9 * Math.abs(inp.w));
+  }));
+  L.cellPos.forEach((p, i) => edge(L.ch[CHAN[p.name] === "ON" ? 0 : 1], p, cellLvl[i], css("--ink-muted") || "#888", 3));
+  L.sub.forEach((s, si) => L.units.forEach((u, ui) => edge(s, u, lvl(z.sub[si], "sub") * lvl(z.units[ui], "units"), css("--primary") || "#1f9d8f", 2.5)));
+  const best = Math.max(...z.units), over = f.thr ? Math.min(1, f.loom / f.thr) : 0;
+  L.units.forEach((u, ui) => edge(u, L.out, lvl(z.units[ui], "units") * over, "#c0392b", 4));
+  L.ch.forEach((p, i) => node(p, 30, lvl(z.ch[i], "ch"), p.name, p.sub));
+  L.cellPos.forEach((p, i) => node(p, 24, cellLvl[i], p.name));
+  L.sub.forEach((p, i) => {
+    node(p, 26, lvl(z.sub[i], "sub"), p.name);
+    const m = Math.hypot(p.dir[0], p.dir[1]) || 1, ux = p.dir[0] / m, uy = p.dir[1] / m;  // the direction it reads out
+    g.beginPath(); g.moveTo(p.x - ux * 14, p.y - uy * 14); g.lineTo(p.x + ux * 14, p.y + uy * 14);
+    g.lineTo(p.x + ux * 6 - uy * 6, p.y + uy * 6 + ux * 6); g.moveTo(p.x + ux * 14, p.y + uy * 14); g.lineTo(p.x + ux * 6 + uy * 6, p.y + uy * 6 - ux * 6);
+    g.strokeStyle = css("--ink") || "#222"; g.lineWidth = 3; g.stroke();
+  });
+  L.units.forEach((p, i) => node(p, 30, lvl(z.units[i], "units"), p.name, p.sub, z.units[i] === best && best > 0 ? "#d99a1c" : null));
+  if (f.stops !== lastStops) { lastStops = f.stops; stopFlash = Date.now(); }
+  const flash = Math.max(0, 1 - (Date.now() - stopFlash) / 1500);
+  node(L.out, 48, Math.max(flash, over * 0.5), flash > 0 ? "STOP" : "watching", f.thr ? Math.round(100 * f.loom / f.thr) + "% of threshold" : "calibrating", "#c0392b");
+  $("netnote").textContent = n ? "Lines: green drives, amber helps, red holds back; thickness is the connection's weight in the fly. Brightness is each cell group's activity right now, as reported by the board."
+    : "The wiring is shown, but the board is not reporting its activity (it needs flybrain firmware 0.2 or newer, flashed over USB).";
+}
 let error = "";
 async function send(cmd) {
   try {
@@ -89,6 +166,8 @@ new EventSource("/api/stream").onmessage = (e) => {
   $("alert").textContent = f.alert || "";
   $("board").textContent = f.ms ? f.ms + " ms per frame, " + f.fps + " frames/s" : "-";
   $("gait").textContent = f.gait || "-";
+  $("dog").textContent = f.dog || "-";
+  drawNet(f);
   $("level").style.width = Math.min(100, f.thr ? 50 * f.loom / f.thr : 0) + "%";
   document.querySelectorAll("#pad button").forEach((b) => b.classList.toggle("on", SKILL[b.dataset.g] === f.gait));
 };

@@ -22,6 +22,10 @@ static float *ff_lp;                                  // one lowpass per input o
 static float ff_ch[3][FF_N];                          // ON, OFF, inverted ON
 static float ff_flow[2][FF_N], ff_tmp[2][FF_N];
 static unsigned char ff_started;
+// what each stage did in the last frame, for a display (not used by the decision):
+// mean ON and OFF contrast, mean |input| of every wire, mean response of every T4/T5 subtype,
+// and the five LPLC2 units
+static float ff_act_ch[2], ff_act_tap[FF_SUBTYPES][FF_MAX_TAPS], ff_act_sub[FF_SUBTYPES], ff_act_unit[5];
 
 // mem: FF_LP_BYTES of memory that stays valid (ps_malloc on the board, a static array in tests)
 static void ff_init(void *mem) { ff_lp = (float *)mem; ff_started = 0; }
@@ -41,6 +45,7 @@ static double ff_mean(const float *f, int y0, int y1, int x0, int x1) {
 
 static void ff_step(const float *frame, float *loom, float *side) {
   const int first = !ff_started;
+  double act_on = 0, act_off = 0;
   // 1. photoreceptors: transient contrast, split into ON and OFF
   for (int i = 0; i < FF_N; i++) {
     if (first) ff_lp_in[i] = frame[i];
@@ -49,11 +54,16 @@ static void ff_step(const float *frame, float *loom, float *side) {
     ff_ch[0][i] = hp > 0 ? hp : 0;
     ff_ch[1][i] = hp < 0 ? -hp : 0;
     ff_ch[2][i] = -ff_ch[0][i];
+    act_on += ff_ch[0][i];
+    act_off += ff_ch[1][i];
   }
+  ff_act_ch[0] = (float)(act_on / FF_N);
+  ff_act_ch[1] = (float)(act_off / FF_N);
   memset(ff_flow, 0, sizeof ff_flow);
   // 2. T4a-d, T5a-d: each input read at its connectome offset, through its filter
   for (int s = 0; s < FF_SUBTYPES; s++) {
     const float px = FF_PREF[s][0], py = FF_PREF[s][1];
+    double act_tap[FF_MAX_TAPS] = {0}, act_r = 0;
     for (int y = 0; y < FF_H; y++) {
       for (int x = 0; x < FF_W; x++) {
         const int i = y * FF_W + x;
@@ -69,13 +79,17 @@ static void ff_step(const float *frame, float *loom, float *side) {
           *lp = first ? v : *lp + t->alpha * (v - *lp);
           const float w = t->w * *lp;
           arm[t->arm] += t->arm == 0 ? w : fabsf(w);
+          act_tap[k] += fabsf(w);
         }
         // fast drive x slow facilitation / slow shunt (a three-arm correlator)
         const float r = (arm[0] > 0 ? arm[0] : 0) * arm[1] / (1 + FF_GAIN * arm[2]);
         ff_flow[0][i] += r * px;
         ff_flow[1][i] += r * py;
+        act_r += r;
       }
     }
+    ff_act_sub[s] = (float)(act_r / FF_N);
+    for (int k = 0; k < FF_MAX_TAPS; k++) ff_act_tap[s][k] = (float)(act_tap[k] / FF_N);
   }
   ff_started = 1;
   // 3. pool the flow over 3 x 3 pixels; the outer FF_BORDER pixels are dropped (offsets wrap there)
@@ -104,6 +118,7 @@ static void ff_step(const float *frame, float *loom, float *side) {
     double p = 1;
     for (int k = 0; k < 4; k++) p *= a[k] > 0 ? a[k] : 0;
     double v = pow(p, 0.25);
+    ff_act_unit[u] = (float)v;
     if (v > best) best = v;
     total += v;
     weighted += v * (2.0 * CX[u] / FF_W - 1.0);

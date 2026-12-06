@@ -14,6 +14,7 @@
 //   @FF hello <version> <wiring variant>
 //   @FF state calibrating | watching | walking        and, once known:  thr <threshold>
 //   @FF stop <count> <side -1..1> <seconds to contact, or -1> <loom> <threshold>
+//   @FF n <ON> <OFF> <32 wires> <8 subtypes> <5 LPLC2>   (after N1: the circuit's activity, 4 a second)
 //   @FF f <loom> <threshold or 0> <side> <ms per frame> <frames per second>     (a heartbeat)
 //
 // Commands (one line each): ? info, C calibrate again, W1 / W0 walk between stops on / off,
@@ -29,7 +30,7 @@
 #include "esp_camera.h"
 #include "fly_flow_core.h"
 
-#define VERSION "0.1.0"
+#define VERSION "0.2.0"
 #define CAM 96                 // camera frame, CAM x CAM gray; 3 x 3 pixels average into one
 #define CALIBRATE_S 6.0f       // as fly-flow: the first seconds set the threshold (keep the path clear)
 #define FLOOR 3.0e-4f          // never stop below this (fly-flow's floor for the fly brain)
@@ -60,6 +61,22 @@ static uint32_t fpsT = 0, fpsN = 0;
 static const char *dogCmd[3];
 static uint32_t dogAt[3];
 static int dogN = 0;
+
+static bool netOn = false;  // N1: also send what every cell group is doing, 4 times a second
+static uint32_t lastNet = 0;
+
+// @FF n <ON> <OFF> <32 wires: 8 subtypes x 4 inputs> <8 subtypes> <5 LPLC2 units>
+static void sayNet() {
+  static char buf[520];
+  int n = snprintf(buf, sizeof buf, "@FF n %.2g %.2g", ff_act_ch[0], ff_act_ch[1]);
+  for (int s = 0; s < FF_SUBTYPES; s++)
+    for (int k = 0; k < FF_MAX_TAPS; k++) n += snprintf(buf + n, sizeof buf - n, " %.2g", ff_act_tap[s][k]);
+  for (int s = 0; s < FF_SUBTYPES; s++) n += snprintf(buf + n, sizeof buf - n, " %.2g", ff_act_sub[s]);
+  for (int u = 0; u < 5; u++) n += snprintf(buf + n, sizeof buf - n, " %.2g", ff_act_unit[u]);
+  buf[n++] = '\n';
+  Serial.write((const uint8_t *)buf, n);
+  if (bleConnected) ble.write((const uint8_t *)buf, n);
+}
 
 static void say(const char *fmt, ...) {
   char buf[120];
@@ -184,6 +201,7 @@ static void handle(const String &l) {
     say("@FF state %s thr %.3g", walking ? "walking" : "watching", thr);
   } else if (c == 'T') stopNow(0, -1, gf);
   else if (c == 'D') everyFrame = v != 0;
+  else if (c == 'N') netOn = v != 0;
   else if (c == 'M' && v > 0) { margin = v; startCalibration(); }
   else if (c == 'R') {
     rotate = ((int)v / 90 % 4) * 90;
@@ -269,5 +287,9 @@ void loop() {
   if (everyFrame || now - lastBeat >= 500) {
     lastBeat = now;
     say("@FF f %.3g %.3g %.2f %.1f %.1f", gf, calibrated ? thr : 0.0f, side, ms, fps);
+  }
+  if (netOn && now - lastNet >= 250) {
+    lastNet = now;
+    sayNet();
   }
 }
